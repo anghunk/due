@@ -24,10 +24,18 @@ func describe(v any) string {
 			return "无记录或已彻底删除"
 		}
 		s := x.Name + " · " + describe(x.History) + " " + x.Note
+		if x.Icon != nil {
+			s += " · " + describe(x.Icon)
+		}
 		if x.Deleted != nil {
 			s += " · 移入回收站 " + *x.Deleted
 		}
 		return s
+	case *ItemIcon:
+		if x == nil {
+			return "跟随分类"
+		}
+		return IconNames[x.Icon] + " · " + IconColors[x.Color] + "色"
 	case Timeline:
 		var b strings.Builder
 		b.WriteString(x.Due)
@@ -181,6 +189,7 @@ func (m *Merger) Merge(b, l, r Data) Data {
 			z := Clone(x)
 			z.Name = field(m, k+"/name", x.Name+" · 名称", a.Name, x.Name, y.Name, ok)
 			z.Note = field(m, k+"/note", x.Name+" · 备注", a.Note, x.Note, y.Note, ok)
+			z.Icon = field(m, k+"/icon", x.Name+" · 事项图标", a.Icon, x.Icon, y.Icon, ok)
 			z.Category = field(m, k+"/category", x.Name+" · 分类", a.Category, x.Category, y.Category, ok)
 			z.Ref = field(m, k+"/ref", x.Name+" · 参考金额", a.Ref, x.Ref, y.Ref, ok)
 			z.History = field(m, k+"/history", x.Name+" · 到期日与全部续期", a.History, x.History, y.History, ok)

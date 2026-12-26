@@ -3,6 +3,7 @@
 package main
 
 import (
+	"due/core"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"time"
@@ -85,7 +86,13 @@ func localTime(v string) string {
 var morning = ui.LinearGradient{From: s.Hex("#e8f5ed"), To: s.Hex("#d4eeea"), Angle: 110}
 var dusk = ui.LinearGradient{From: s.Hex("#1c4237"), To: s.Hex("#315449"), Angle: 110}
 
+func landscapeWithIcon(label core.Label, t, desc string, fn func()) {
+	landscapeCard(label.Name, t, desc, true, fn, &label)
+}
 func landscape(k, t, desc string, compact bool, fn func()) {
+	landscapeCard(k, t, desc, compact, fn, nil)
+}
+func landscapeCard(k, t, desc string, compact bool, fn func(), label *core.Label) {
 	el := ui.Column()
 	if fn != nil {
 		el = el.Focusable().OnClick(fn).Style(s.Cursor(s.CursorPointer))
@@ -116,7 +123,11 @@ func landscape(k, t, desc string, compact bool, fn func()) {
 		ui.Image(icons[8]).Fit(ui.FillBox).Style(s.Position(s.Absolute), s.Right(0), s.Bottom(0), s.Width(s.Percent(float32(w))), s.Height(float32(height*h)/100), s.Opacity(opacity))
 		ui.Column().Style(s.Width(s.Fill), s.Padding(py, float32(px), float32(bottom)), s.Gap(gap), s.Align(s.Start)).Children(func() {
 			tint := color("#467663", "#cde5d6")
-			text(k, 13, tint)
+			if label == nil {
+				text(k, 13, tint)
+			} else {
+				row(func() { badgeSize(*label, 34); text(k, 13, tint).Style(s.Grow(1)) })
+			}
 			text(t, dim(30, 21), color("#205544", "#e6f3ea")).Style(s.FontWeight(650), s.MaxWidth(s.Percent(float32(dim(75, 100))))).Selectable()
 			if desc != "" {
 				text(desc, dim(14, 12), tint).Style(s.MaxWidth(s.Percent(float32(dim(65, 80)))))

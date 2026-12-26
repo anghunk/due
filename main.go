@@ -107,6 +107,10 @@ func root() {
 	prepareCache()
 	refresh()
 	router.BeforeNavigate = func(e ui.NavigationEvent) bool {
+		if pickerOpen.Peek() {
+			closePicker()
+			return false
+		}
 		if modal.Peek() {
 			modal.Set(false)
 			return false
@@ -132,12 +136,15 @@ func root() {
 		return true
 	}
 	ui.Shortcut(0, ui.KeyEscape, func() {
-		if modal.Peek() {
+		if pickerOpen.Peek() {
+			closePicker()
+		} else if modal.Peek() {
 			modal.Set(false)
 		} else if router.CanGoBack() {
 			back()
 		}
 	})
+	pickerLayer()
 	ui.Dialog(modal, func(p ui.Element) { p.Style(s.Gap(16), s.Padding(20), s.Background(bg())); dialog() })
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Dynamic(func() s.Attr { return s.Background(bg()) })).Children(func() {
 		ui.DynamicOn(func() bool { return rev.Get() > 0 }, func(ok bool) {

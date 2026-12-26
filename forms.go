@@ -64,27 +64,29 @@ func dateField(label string, v *value) ui.Element {
 				placeholder = "选择日期或输入 YYYY-MM-DD"
 			}
 			el = ui.TextInput(v).Placeholder(placeholder).Style(s.Width(s.Fill), inputLook(), s.PaddingRight(48))
-			ui.Show(func() bool { return validDay(v.Get()) && !el.Focused() }, func() {
-				tap(func() { el.Focus() }).Style(s.Position(s.Absolute), s.Top(3), s.Left(2), s.Right(48), s.Background(color("#ffffff", "#20332a")), s.Radius(14), s.Justify(s.Start), s.Padding(0, 15), s.MinHeight(dim(46, 39))).Children(func() {
-					ui.Text(func() string { return dateCN(v.Get()) }).Style(s.TextColor(ink()), s.FontSize(dim(15, 14)))
+			choose := func() { pickDate(calendarLabel, v, el) }
+			ui.Show(func() bool { return !el.Focused() && (narrow() || validDay(v.Get())) }, func() {
+				tap(func() {
+					if narrow() {
+						choose()
+					} else {
+						el.Focus()
+					}
+				}).Style(s.Position(s.Absolute), s.Top(2), s.Left(2), s.Right(48), s.Bottom(2), s.Background(color("#ffffff", "#20332a")), s.Radius(14), s.Justify(s.Start), s.Padding(0, 13)).Children(func() {
+					ui.Text(func() string {
+						if v.Get() == "" {
+							return "选择日期"
+						}
+						return dateCN(v.Get())
+					}).Style(s.FontSize(16), s.MaxLines(1), s.Dynamic(func() s.Attr {
+						if v.Get() == "" {
+							return s.TextColor(muted())
+						}
+						return s.TextColor(ink())
+					}))
 				})
 			})
-			tap(func() {
-				dialog = func() {
-					d, e := time.Parse(time.DateOnly, v.Peek())
-					if e != nil {
-						d, _ = time.Parse(time.DateOnly, day)
-					}
-					pick := ui.NewSignal(d)
-					ui.Calendar(pick)
-					row(func() {
-						link("取消", func() { modal.Set(false) })
-						spacer()
-						btn("确定", func() { v.Set(pick.Peek().Format(time.DateOnly)); modal.Set(false) })
-					})
-				}
-				modal.Set(true)
-			}).Label(calendarLabel).Style(s.Position(s.Absolute), s.Top(dim(5, 1)), s.Right(5), s.Width(44), touchPad(3, 2)).Children(func() { symbol("CalendarDays", 19, muted()) })
+			tap(choose).Label(calendarLabel).Style(s.Position(s.Absolute), s.Top(dim(5, 1)), s.Right(5), s.Width(44), touchPad(3, 2)).Children(func() { symbol("CalendarDays", 19, muted()) })
 		})
 	})
 	keepVisible(el)
@@ -96,18 +98,7 @@ func moneyField(label string, a, c *value) ui.Element {
 		labelText(label)
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), inputLook(), s.Padding(0, 4)).Children(func() {
 			flat := s.Of(s.Height(40), s.Background(color("#ffffff", "#20332a")), s.BorderWidth(0), s.FontSize(15), s.TextColor(ink()))
-			choose := func() {
-				dialog = func() {
-					title("选择币种")
-					flow(func() {
-						for _, k := range slices.Sorted(maps.Keys(core.Precision)) {
-							chip(k, func() bool { return k == c.Get() }, func() { c.Set(k); modal.Set(false) })
-						}
-					})
-					link("取消", func() { modal.Set(false) })
-				}
-				modal.Set(true)
-			}
+			choose := func() { pickCurrency(c) }
 			tap(choose).Style(s.Padding(0, 12)).Children(func() { ui.Text(c).Style(s.FontSize(15), s.TextColor(ink())) })
 			el = ui.TextInput(a).Placeholder("选填").Style(flat, s.Grow(1), s.Width(0), s.MinWidth(0))
 			tap(choose).Label("选择币种").Children(func() { symbol("ChevronDown", 19, muted()) })
@@ -163,14 +154,14 @@ func guardItem(id string, old core.Item) bool {
 	}
 	return true
 }
-func itemName(n *value) ui.Element {
+func itemName(n, categoryID *value, draft *ui.Signal[*core.ItemIcon]) ui.Element {
 	var input ui.Element
 	grad, alpha := morning, float32(1)
 	if ctx.Theme().Dark {
 		grad, alpha = dusk, .68
 	}
 	ui.Column().OnClick(func() {
-		if !input.Focused() {
+		if !modal.Peek() && !input.Focused() {
 			input.Focus()
 		}
 	}).Style(s.Width(s.Fill), s.Radius(22), s.Overflow(s.Clip), ui.GradientFill(grad), s.MarginBottom(9)).Children(func() {
@@ -187,7 +178,20 @@ func itemName(n *value) ui.Element {
 					return fmt.Sprintf("%d / 80", count)
 				}).Style(s.FontSize(12), s.TextColor(muted()))
 			})
-			input = ui.TextInput(n).Placeholder("例如视频会员").Style(s.Width(s.Fill), s.Height(42), s.Padding(0), s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(dim(25, 21)), s.FontWeight(600), s.TextColor(ink()), s.PlaceholderColor(color("#6a9183", "#a5cabb")))
+			row(func() {
+				tap(func() {
+					k := categoryID.Peek()
+					pickItemIcon(draft, category(core.Item{Category: &k}))
+				}).Label("选择事项图标").Style(s.Width(46), s.Height(46), s.Padding(0), s.Radius(14), s.Background(color("#ffffff", "#1c2824"))).Children(func() {
+					ui.Dynamic(func() {
+						rev.Get()
+						k := categoryID.Get()
+						badgeSize(category(core.Item{Category: &k, Icon: draft.Get()}), 36)
+					})
+					ui.Box().Style(s.Position(s.Absolute), s.Bottom(-3), s.Right(-3), s.Width(17), s.Height(17), s.Radius(9), s.Background(green()), s.Align(s.Center), s.Justify(s.Center)).Children(func() { symbol("ChevronDown", 13, bg()) })
+				})
+				input = ui.TextInput(n).Placeholder("例如视频会员").Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Height(42), s.Padding(0), s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(dim(25, 21)), s.FontWeight(600), s.TextColor(ink()), s.PlaceholderColor(color("#6a9183", "#a5cabb")))
+			})
 		})
 	})
 	keepVisible(input)
@@ -251,16 +255,17 @@ func editor(id string, bindSave func(func())) func() {
 			heading(caption, true, func() { soft("取消", back) })
 		})
 		n, d, a, c, note, categoryID := val(x.Name), val(x.History.Due), val(x.Ref.Number()), val(coin(x.Ref)), val(x.Note), val(cat)
+		draftIcon := ui.NewSignal(x.Icon)
 		more := ui.NewSignal(found)
 		tags := ui.NewSignalFunc(x.Tags, nil)
 		dirty = func() bool {
-			return n.Peek() != old.Name || d.Peek() != old.History.Due || note.Peek() != old.Note || a.Peek() != old.Ref.Number() || c.Peek() != coin(old.Ref) || categoryID.Peek() != cat || changed(tags.Peek(), x.Tags)
+			return changed(draftIcon.Peek(), old.Icon) || n.Peek() != old.Name || d.Peek() != old.History.Due || note.Peek() != old.Note || a.Peek() != old.Ref.Number() || c.Peek() != coin(old.Ref) || categoryID.Peek() != cat || changed(tags.Peek(), x.Tags)
 		}
 		issue := ui.NewSignal(fieldIssue{})
 		var name, date, amount, notes ui.Element
 		// Repaint controls on theme changes without resetting the draft.
 		ui.DynamicOn(func() [2]bool { return [2]bool{ctx.Theme().Dark, narrow()} }, func(_ [2]bool) {
-			name = itemName(n)
+			name = itemName(n, categoryID, draftIcon)
 			inlineError(issue, n)
 			row(func() {
 				listArt("CalendarDays")
@@ -319,23 +324,7 @@ func editor(id string, bindSave func(func())) func() {
 						})
 						ui.Column().Style(s.Grow(1), s.Width(0), s.MinWidth(134)).Children(func() {
 							labelText("标签")
-							tap(func() {
-								dialog = func() {
-									title("标签")
-									ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(ctx.Size().Get().Height*.45)).Children(func() {
-										flow(func() {
-											for _, k := range labelIDs(state.Data.Tags) {
-												tagChip(tags, k)
-											}
-										})
-									})
-									flow(func() {
-										link("＋ 新标签", func() { modal.Set(false); ctx.Post(func() { labelForm(true, "", func(k string) { toggle(tags, k) }) }) })
-										btn("完成", func() { modal.Set(false) })
-									})
-								}
-								modal.Set(true)
-							}).Style(s.Width(s.Fill), inputLook()).Children(func() {
+							tap(func() { pickTags(tags) }).Style(s.Width(s.Fill), inputLook()).Children(func() {
 								ui.Text(func() string {
 									var names []string
 									for _, k := range slices.Sorted(maps.Keys(tags.Get())) {
@@ -368,6 +357,7 @@ func editor(id string, bindSave func(func())) func() {
 				return
 			}
 			y := core.Clone(old)
+			y.Icon = draftIcon.Peek()
 			y.Name = strings.TrimSpace(n.Peek())
 			y.Note = note.Peek()
 			y.Tags = tags.Peek()
@@ -542,7 +532,7 @@ func detail(id string) {
 	v := state.Data.View(day, "", core.Filter{})
 	edit := func() { open("/edit/" + id) }
 	heading("事项详情", true, func() { soft("编辑", edit) })
-	landscape(category(x).Name, x.Name, core.Left(v.Days[id]), true, func() {
+	landscapeWithIcon(category(x), x.Name, core.Left(v.Days[id]), func() {
 		k := "-"
 		if x.Category != nil {
 			k = *x.Category

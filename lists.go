@@ -17,41 +17,24 @@ func labelIDs(m map[string]core.Label) []string {
 	slices.SortStableFunc(ids, func(a, b string) int { return strings.Compare(m[a].Name, m[b].Name) })
 	return ids
 }
+func categoryName(id string) string {
+	switch id {
+	case "-":
+		return "未分类"
+	case "":
+		return "全部分类"
+	}
+	if l, ok := state.Data.Categories[id]; ok {
+		return l.Name
+	}
+	return "分类已移除"
+}
+
 func selectCategory(v *value, all bool) {
-	ids := append([]string{"-"}, labelIDs(state.Data.Categories)...)
-	if all {
-		ids = append([]string{""}, ids...)
-	} else {
-		ids = append(ids, "new")
-	}
-	selection := v
-	if !all {
-		selection = val(v.Peek())
-		ui.Watch(v.Get, func(k, _ string) { selection.Set(k) })
-		ui.Watch(selection.Get, func(k, prev string) {
-			if k == "new" {
-				selection.Set(prev)
-				ctx.Post(func() { labelForm(false, "", v.Set) })
-			} else {
-				v.Set(k)
-			}
-		})
-	}
-	ui.SelectNamed(selection, ids, func(k string) string {
-		if k == "new" {
-			return "＋ 新建分类"
-		}
-		if k == "-" {
-			return "未分类"
-		}
-		if k == "" {
-			return "全部分类"
-		}
-		if l, ok := state.Data.Categories[k]; ok {
-			return l.Name
-		}
-		return "分类已移除"
-	}).Style(s.Width(0), s.MinWidth(0), s.Grow(1), inputLook())
+	tap(func() { pickCategory(v, all) }).Label("选择分类").Style(s.Width(0), s.MinWidth(0), s.Grow(1), inputLook(), s.Padding(0, 12)).Children(func() {
+		ui.Text(func() string { rev.Get(); return categoryName(v.Get()) }).Style(s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.FontSize(16), s.TextColor(ink()))
+		symbol("ChevronDown", 19, muted())
+	})
 }
 
 type checks = ui.Signal[map[string]bool]
@@ -115,7 +98,7 @@ func labelForm(tags bool, id string, done func(string)) {
 				}
 			})
 			flow(func() {
-				for j, t := range []string{"紫", "蓝", "绿", "棕", "粉", "松"} {
+				for j, t := range core.IconColors {
 					chip(t, func() bool { return c.Get() == j }, func() { c.Set(j) })
 				}
 			})

@@ -69,8 +69,6 @@ func home() {
 		} else {
 			entry("前往回收站", func() { open("/trash") })
 		}
-	}
-	if len(upcoming) == 0 {
 		return
 	}
 	card(func() {
@@ -82,14 +80,20 @@ func home() {
 func badge(l core.Label) { badgeSize(l, dim(46, 40)) }
 func badgeSize(l core.Label, size int) {
 	ui.Box().Style(s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-		drawCategory(l.Icon, l.Color, size-2)
+		drawItemIcon(l.Icon, l.Color, size-2)
 	})
 }
 func category(x core.Item) core.Label {
+	l := core.Label{Name: "未分类", Icon: 6, Color: 5}
 	if x.Category != nil {
-		return state.Data.Categories[*x.Category]
+		if cat, ok := state.Data.Categories[*x.Category]; ok {
+			l = cat
+		}
 	}
-	return core.Label{Name: "未分类", Icon: 6, Color: 5}
+	if x.Icon != nil {
+		l.Icon, l.Color = x.Icon.Icon, x.Icon.Color
+	}
+	return l
 }
 func pill(n int) {
 	c, b := color("#19775d", "#91d7bc"), color("#eef5f1", "#284438")

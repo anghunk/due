@@ -34,7 +34,22 @@ type Timeline struct {
 	Due    string  `json:"dueOn"`
 	Events []Event `json:"renewals"`
 }
+
+// Icon indices are persisted in backups. Append new entries without renumbering.
+var IconNames = [...]string{
+	"视频", "汽车", "服务器", "咖啡", "健身", "证件", "文件夹", "音乐", "云盘", "游戏",
+	"阅读", "耳机", "相机", "电影", "手机", "电脑", "网络", "邮箱", "域名", "安全",
+	"银行卡", "钱包", "账单", "保险", "礼物", "购物", "会员", "优惠券", "工作", "合同",
+	"住宅", "水费", "电费", "医疗", "宠物", "飞机", "火车", "旅行", "生日", "收藏",
+}
+var IconColors = [...]string{"紫", "蓝", "绿", "棕", "粉", "松"}
+
+type ItemIcon struct {
+	Icon  int `json:"iconKey"`
+	Color int `json:"colorKey"`
+}
 type Item struct {
+	Icon     *ItemIcon       `json:"icon,omitempty"`
 	Name     string          `json:"name"`
 	Category *string         `json:"categoryId"`
 	Tags     map[string]bool `json:"tags"`
@@ -124,6 +139,9 @@ func (d Data) Check() error {
 	for id, x := range d.Items {
 		if !take(id) || !validName(x.Name, 80) || utf8.RuneCountInString(x.Note) > 2000 || !date(x.History.Due) || !valid(x.Ref) || x.Tags == nil || x.History.Events == nil {
 			return errors.New("请检查事项名称、日期、金额和备注")
+		}
+		if i := x.Icon; i != nil && (i.Icon < 0 || i.Icon >= len(IconNames) || i.Color < 0 || i.Color >= len(IconColors)) {
+			return errors.New("事项图标或颜色不支持")
 		}
 		if x.Category != nil && d.Categories[*x.Category].Name == "" {
 			return errors.New("分类不存在")

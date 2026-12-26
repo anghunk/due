@@ -20,6 +20,7 @@ import (
 
 var (
 	running           bool
+	connecting        = ui.NewSignal(false)
 	stop              context.CancelFunc
 	next, limit, poll time.Time
 	failures          int
@@ -112,7 +113,7 @@ func transfer(cx context.Context, c dav.Client, s State, chosen *core.Data, revi
 		var remote core.Package
 		if create {
 			if r.Code != 404 {
-				return out, errors.New("目录已变化，请重新测试连接")
+				return out, errors.New("目录已变化，请重新连接")
 			}
 			list, e := c.List(cx, "", "1")
 			if e != nil {
@@ -221,6 +222,10 @@ func runSync(c dav.Client, chosen *core.Data, source *core.Package, pair bool) {
 	if running || writing || !foreground {
 		return
 	}
+	if pair {
+		connecting.Set(true)
+		notice.Set("正在同步…")
+	}
 	start := state
 	anchor := start.Rev
 	running = true
@@ -266,6 +271,12 @@ func runSync(c dav.Client, chosen *core.Data, source *core.Package, pair bool) {
 		}
 		ctx.Post(func() {
 			complete := func(err error) {
+				if pair {
+					connecting.Set(false)
+					if notice.Peek() == "正在同步…" {
+						notice.Set("")
+					}
+				}
 				running = false
 				stop = nil
 				cancel()
@@ -348,6 +359,8 @@ func runSync(c dav.Client, chosen *core.Data, source *core.Package, pair bool) {
 					}
 					if out.conflict {
 						notice.Set("两端有不同修改，请查看差异")
+					} else if pair {
+						notice.Set("已连接，首次同步完成")
 					} else if chosen != nil {
 						notice.Set("已核对并保存")
 					}
@@ -362,8 +375,9 @@ func offerArchive(c dav.Client) {
 	})
 }
 
-func probe(c dav.Client) {
-	if running || writing {
+func connectDAV(c dav.Client, unlocked func()) {
+	if running || writing || !foreground {
+		notice.Set("请等当前操作结束后重试")
 		return
 	}
 	if !online() {
@@ -372,7 +386,9 @@ func probe(c dav.Client) {
 	}
 	running = true
 	updateStatus()
-	notice.Set("正在检测目录和条件写入…")
+	notice.Set("")
+	connecting.Set(true)
+	revision := state.Rev
 	cx, cancel := context.WithCancel(context.Background())
 	stop = cancel
 	go func() {
@@ -398,76 +414,177 @@ func probe(c dav.Client) {
 				default:
 					e = errors.New("主文件缺失或目录非空，请核对路径或从历史找回")
 				}
-			} else if e == nil {
-				p, e = c.Decode(r)
-				if e == nil && p.Version == 0 {
-					e = errors.New("主文件版本异常")
-				}
 			}
+		}
+		if e == nil && r.Code == 200 && c.Key != "" {
+			p, e = c.Decode(r)
 		}
 		ctx.Post(func() {
 			running = false
 			stop = nil
+			connecting.Set(false)
 			updateStatus()
 			defer cancel()
-			if cx.Err() != nil {
+			if cx.Err() != nil || !foreground || router.Path() != "/cloud" {
 				return
 			}
-			if errors.Is(e, dav.ErrLimited) {
-				notice.Set("双向同步检测未通过，本机数据已保留")
-				ask("此服务未通过同步检测", e.Error()+"\n\n可改用独立备份。换设备时需下载备份文件，用密钥手动导入。", "仅备份一次", func() {
-					ctx.Post(func() { offerArchive(c) })
-				})
+			if state.Rev != revision || writing {
+				notice.Set("本机数据已变化，请重新连接")
 				return
 			}
 			if e != nil {
-				report(e)
+				var failure dav.Failure
+				switch {
+				case errors.As(e, &failure) && failure.Code == 401:
+					notice.Set("登录失败，请检查用户名和应用密码（401）")
+				case errors.As(e, &failure) && failure.Code == 403:
+					notice.Set("无法访问同步文件夹，请检查读写权限（403）")
+				case errors.Is(e, dav.ErrLimited) && !strings.Contains(e.Error(), "清理"):
+					notice.Set("此服务不支持安全同步。可在高级选项中单独备份，本机数据未变。")
+				default:
+					report(e)
+				}
 				return
 			}
-			notice.Set("当前设备已通过条件写入检测")
-			old := state.Cloud
-			same := old != nil && old.Target == c.Target && old.User == c.User
-			if same {
-				if p.Version == 0 || old.Base.Dataset != p.Dataset || old.Base.Version > p.Version || old.Base.Version == p.Version && changed(old.Base, p) {
-					notice.Set("原目录主文件缺失或身份异常，禁止覆盖")
-					return
-				}
-				cred = Credentials{c.Password, c.Key}
-				secret(old.Generation, []byte(core.JSON(cred)))
-				lastError = ""
-				updateStatus()
-				startSync(true)
+			if r.Code == 200 && c.Key == "" {
+				unlockLibrary(c, r, unlocked)
 				return
 			}
-			show := func(k string) {
-				c.Key = k
-				if p.Version == 0 {
-					p = pack(state)
-					p.Dataset = core.ID()
-				}
-				base := core.Data{}
-				if p.Version == 0 {
-					base = state.Data
-				} else if !changed(state.Data, core.Fresh()) {
-					base = state.Data
-				}
-				review(p, base, func(d core.Data) { runSync(c, &d, &p, true) })
+			if r.Code == 200 && p.Version == 0 {
+				notice.Set("云端数据版本异常，已停止同步")
+				return
 			}
-			if p.Version == 0 {
-				keyForm(show)
-			} else {
-				show(c.Key)
-			}
+			pairLibrary(c, p, unlocked)
 		})
 	}()
+}
+
+// Ask for a recovery key only after finding an encrypted library. Retrying an
+// incorrect key uses the same response without repeating the WebDAV probe.
+func unlockLibrary(c dav.Client, r dav.Reply, unlocked func()) {
+	revision := state.Rev
+	dialog = func() {
+		key, msg := val(""), val("")
+		title("解锁云端数据")
+		sub("此目录已有加密数据。请输入首次同步时保存的恢复密钥。")
+		keepVisible(ui.TextInput(key).Password(true).Placeholder("恢复密钥").Style(inputLook(), s.Width(s.Fill)))
+		ui.Text(msg).Style(s.FontSize(14), s.TextColor(red()))
+		row(func() {
+			link("取消", func() { modal.Set(false) })
+			spacer()
+			btn("解锁并同步", func() {
+				c.Key = strings.TrimSpace(key.Peek())
+				if core.KeyID(c.Key) == "" {
+					msg.Set("请填写完整的恢复密钥")
+					return
+				}
+				p, e := c.Decode(r)
+				if e != nil {
+					msg.Set(e.Error())
+					return
+				}
+				if p.Version == 0 {
+					msg.Set("云端数据版本异常，已停止同步")
+					return
+				}
+				modal.Set(false)
+				ctx.Post(func() {
+					if state.Rev != revision || writing || running || !foreground || router.Path() != "/cloud" {
+						notice.Set("状态已变化，请重新连接")
+						return
+					}
+					pairLibrary(c, p, unlocked)
+				})
+			})
+		})
+	}
+	modal.Set(true)
+}
+
+func pairLibrary(c dav.Client, p core.Package, unlocked func()) {
+	old := state.Cloud
+	if old != nil && old.Target == c.Target && old.User == c.User {
+		if p.Version == 0 || old.Base.Dataset != p.Dataset || old.Base.Version > p.Version || old.Base.Version == p.Version && changed(old.Base, p) {
+			notice.Set("原目录主文件缺失或身份异常，禁止覆盖")
+			return
+		}
+		cred = Credentials{c.Password, c.Key}
+		secret(old.Generation, []byte(core.JSON(cred)))
+		lastError = ""
+		unlocked()
+		redraw()
+		updateStatus()
+		startSync(true)
+		return
+	}
+	submit := func(data core.Data) { runSync(c, &data, &p, true) }
+	if p.Version == 0 {
+		// Keep the new recovery key available before the first conditional
+		// write, including if the browser closes or read-back fails.
+		p = pack(state)
+		p.Dataset = core.ID()
+		revision := state.Rev
+		c.Key = core.Key()
+		dialog = func() {
+			title("保存恢复密钥")
+			if old != nil {
+				sub("将切换同步位置，原目录的数据会保留。")
+			}
+			sub(fmt.Sprintf("将本机 %d 条事项和相关记录加密同步到 %s。换设备或重新打开网页时需要这串密钥，丢失后无法找回。", len(p.Data.Items), c.Target))
+			ui.TextArea(val(c.Key)).ReadOnly(true).Style(s.Width(s.Fill), s.Height(82))
+			copyLabel := val("复制密钥")
+			tap(func() {
+				ctx.WriteClipboardThen(c.Key, func(e error) {
+					if e != nil {
+						copyLabel.Set("请长按密钥手动复制")
+					} else {
+						copyLabel.Set("已复制，请妥善保存")
+					}
+				})
+			}).Children(func() { ui.Text(copyLabel).Style(s.TextColor(green()), s.FontSize(15)) })
+			row(func() {
+				link("取消", func() { modal.Set(false) })
+				spacer()
+				btn("已保存，开始同步", func() {
+					modal.Set(false)
+					if state.Rev != revision || writing || running || !foreground || router.Path() != "/cloud" {
+						notice.Set("状态已变化，请重新连接")
+						return
+					}
+					submit(p.Data)
+				})
+			})
+		}
+		modal.Set(true)
+		return
+	}
+	// A fresh device can adopt the entire remote snapshot without merging
+	// default categories back into it. Never discard local edits or history.
+	fresh := len(state.Pending) == 0 && state.Attempt == nil && !changed(state.Data, core.Fresh())
+	if old == nil && (fresh || !changed(state.Data, p.Data)) {
+		submit(p.Data)
+		return
+	}
+	if old == nil && p.Version == 1 && !changed(p.Data, core.Fresh()) {
+		submit(state.Data)
+		return
+	}
+	base := core.Data{}
+	if fresh {
+		base = state.Data
+	}
+	review(p, base, submit)
 }
 
 const defaultSyncDir = "due-sync"
 
 func cloudPage() func() {
 	return func() {
-		base, dir, user, password, key := val("https://"), val(defaultSyncDir), val(""), val(""), val("")
-		if c := state.Cloud; c != nil {
+		base, dir, user, password, key := val(""), val(defaultSyncDir), val(""), val(""), val("")
+		loadTarget := func(c *Connection) {
+			if c == nil {
+				return
+			}
 			base.Set(strings.TrimSuffix(c.Target, "/"))
 			raw := base.Peek()
 			i := strings.LastIndex(raw, "/")
@@ -476,28 +593,70 @@ func cloudPage() func() {
 			base.Set(raw[:i+1])
 			user.Set(c.User)
 		}
+		loadTarget(state.Cloud)
 		heading("数据与同步", true, nil)
-		showConfig := ui.NewSignal(state.Cloud != nil && cred.Key == "")
+		showConfig := ui.NewSignal(false)
+		advanced := ui.NewSignal(false)
+		resetForm := func() {
+			loadTarget(state.Cloud)
+			password.Set("")
+			key.Set("")
+			showConfig.Set(false)
+			advanced.Set(false)
+		}
+		ui.Watch(func() string {
+			rev.Get()
+			if state.Cloud != nil {
+				return state.Cloud.Generation
+			}
+			return ""
+		}, func(_, _ string) { resetForm() })
 		ui.Dynamic(func() {
 			rev.Get()
 			c := state.Cloud
-			if c == nil {
-				noteCard("仅本机", "连接自己的 WebDAV 后，在前台自动同步。")
-				if !showConfig.Get() {
-					call("连接 WebDAV", func() { showConfig.Set(true) })
-				}
+			if connecting.Get() {
+				noteCard("正在连接并同步…", "请保持应用在前台，完成后会自动更新。")
 				return
 			}
-			desc := fmt.Sprintf("%d 项待上传", len(state.Pending))
+			if c == nil || showConfig.Get() {
+				if c != nil {
+					soft("取消更改", func() { resetForm() })
+				}
+				connectionForm(base, dir, user, password, key, advanced, resetForm)
+				return
+			}
+			if cred.Key == "" {
+				noteCard("解锁 WebDAV", c.User+" · "+c.Target)
+				passwordField("应用密码", password)
+				passwordField("恢复密钥", key)
+				call("解锁并同步", func() {
+					if password.Peek() == "" {
+						notice.Set("请填写应用密码")
+						return
+					}
+					k := strings.TrimSpace(key.Peek())
+					if core.KeyID(k) == "" {
+						notice.Set("请填写完整的恢复密钥")
+						return
+					}
+					connectDAV(client(c, Credentials{Password: password.Peek(), Key: k}), resetForm)
+				})
+				soft("更换账号或目录", func() { resetForm(); showConfig.Set(true) })
+				return
+			}
+			desc := fmt.Sprintf("%d 项待同步", len(state.Pending))
 			if c.Success != "" {
-				desc = localTime(c.Success) + " 完成核对 · " + desc
+				desc = "上次同步 " + localTime(c.Success)
+				if len(state.Pending) > 0 {
+					desc += fmt.Sprintf(" · %d 项待同步", len(state.Pending))
+				}
 			}
 			if !online() {
 				desc += " · 离线"
 			}
 			noteCard(status.Get(), desc)
 			stack(func() {
-				menuLine("Cloud", "WebDAV", "/"+dir.Get(), 62, func() { showConfig.Set(!showConfig.Peek()) })
+				menuLine("Cloud", "WebDAV", c.User, 62, func() { showConfig.Set(true) })
 				menuLine("RefreshCw", "自动同步", map[bool]string{true: "已暂停", false: "已开启"}[c.Paused], 62, func() {
 					cancelSync()
 					q := state
@@ -515,8 +674,7 @@ func cloudPage() func() {
 					ask("恢复密钥", detail, "知道了", func() {})
 				})
 			})
-			sub("在两台设备间使用")
-			sub("电脑和手机连接同一目录。打开到期清单并解锁后会自动检查更新，离线修改会先保存在本机。")
+			sub("其他设备连接同一目录后，用恢复密钥解锁即可同步。")
 			if c.Conflict != nil {
 				m := core.Merger{}
 				m.Merge(c.Base.Data, state.Data, c.Conflict.Data)
@@ -526,12 +684,16 @@ func cloudPage() func() {
 				sub(lastError)
 			}
 			if c.Conflict != nil {
-				btn("查看差异", func() { resolve(c) })
-			}
-			if cred.Key != "" {
-				call("立即同步", func() { startSync(true) })
+				call("查看差异", func() { resolve(c) })
 			} else {
-				call("解锁", func() { showConfig.Set(true) })
+				call("立即同步", func() { startSync(true) })
+			}
+		})
+		ui.Dynamic(func() {
+			rev.Get()
+			c := state.Cloud
+			if c == nil || showConfig.Get() || connecting.Get() {
+				return
 			}
 			row(func() {
 				danger("断开连接", func() {
@@ -555,71 +717,92 @@ func cloudPage() func() {
 				})
 			})
 		})
-		ui.Show(showConfig, func() {
-			sub("连接 / 解锁 · 只检测当前设备，另一端需独立验证")
-			field("HTTPS 服务根地址", base)
-			field("同步文件夹（自动创建）", dir)
-			field("用户名", user)
-			stack(func() {
-				labelText("应用密码")
-				keepVisible(ui.TextInput(password).Password(true).Style(inputLook(), s.Width(s.Fill)))
-			})
-			stack(func() {
-				labelText("已有云库请填恢复密钥")
-				keepVisible(ui.TextInput(key).Password(true).Style(inputLook(), s.Width(s.Fill)))
-			})
-			targetDir := func() string {
-				name := strings.TrimSpace(dir.Get())
-				if name == "" && state.Cloud == nil {
-					return defaultSyncDir
-				}
-				return name
-			}
-			withTarget := func(fn func(dav.Client)) {
-				target, e := dav.Target(base.Peek(), targetDir())
-				if e != nil {
-					report(e)
-					return
-				}
-				if user.Peek() == "" || password.Peek() == "" {
-					notice.Set("请填写用户名与应用密码")
-					return
-				}
-				fn(dav.Client{Target: target, User: user.Peek(), Password: password.Peek(), Key: strings.TrimSpace(key.Peek())})
-			}
-			ui.Dynamic(func() {
-				if target, err := dav.Target(base.Get(), targetDir()); err == nil {
-					sub("同步位置：" + target)
-				}
-			})
-			sub("测试时会自动创建缺少的同步文件夹和 backups 子目录，并写入、清理临时测试文件。")
-			call("测试连接", func() {
-				withTarget(func(c dav.Client) {
-					dir.Set(targetDir())
-					probe(c)
-				})
-			})
-			sub("无法安全同步时，可单独备份到指定目录，或用原密钥读取历史。")
-			flow(func() {
-				link("只读历史", func() {
-					withTarget(func(c dav.Client) {
-						if core.KeyID(c.Key) == "" {
-							notice.Set("请填写恢复密钥")
-							return
-						}
-						ask("读取历史", c.Target+"backups/", "查看", func() { historyList(c, "") })
-					})
-				})
-				link("仅备份一次", func() {
-					withTarget(offerArchive)
-				})
-			})
-			if state.Archive != "" {
-				sub("最近独立备份 " + state.Archive)
-			}
-		})
 		row(func() { soft("导出本机备份", func() { open("/files") }) })
 	}
+}
+
+func passwordField(label string, v *value) {
+	stack(func() {
+		labelText(label)
+		keepVisible(ui.TextInput(v).Password(true).Style(inputLook(), s.Width(s.Fill)))
+	})
+}
+
+func connectionForm(base, dir, user, password, key *value, advanced *ui.Signal[bool], resetForm func()) {
+	text("连接 WebDAV", 19, ink()).Style(s.FontWeight(650))
+	sub("连接后自动同步事项、分类和续期记录。")
+	field("WebDAV 地址（HTTPS）", base)
+	field("用户名", user)
+	passwordField("应用密码", password)
+	targetDir := func() string {
+		name := strings.TrimSpace(dir.Get())
+		if name == "" {
+			return defaultSyncDir
+		}
+		return name
+	}
+	withTarget := func(fn func(dav.Client)) {
+		target, e := dav.Target(base.Peek(), targetDir())
+		if e != nil {
+			report(e)
+			return
+		}
+		if strings.TrimSpace(user.Peek()) == "" || password.Peek() == "" {
+			notice.Set("请填写用户名与应用密码")
+			return
+		}
+		fn(dav.Client{Target: target, User: user.Peek(), Password: password.Peek(), Key: strings.TrimSpace(key.Peek())})
+	}
+	ui.Text(func() string {
+		return "同步文件夹：" + targetDir() + "（不存在时自动创建）"
+	}).Style(s.TextColor(muted()), s.FontSize(14))
+	call("连接并同步", func() {
+		withTarget(func(c dav.Client) {
+			dir.Set(targetDir())
+			if old := state.Cloud; old != nil && old.Target == c.Target && old.User == c.User && c.Key == "" {
+				c.Key = cred.Key
+			}
+			connectDAV(c, resetForm)
+		})
+	})
+	tap(func() { advanced.Set(!advanced.Peek()) }).Style(s.Width(s.Fill), s.Justify(s.Start), s.Padding(0, 0)).Children(func() {
+		text("高级选项", 15, green())
+		ui.Dynamic(func() {
+			if advanced.Get() {
+				symbol("ChevronUp", 17, green())
+			} else {
+				symbol("ChevronDown", 17, green())
+			}
+		})
+	})
+	ui.Show(advanced, func() {
+		field("同步文件夹", dir)
+		ui.Dynamic(func() {
+			if target, e := dav.Target(base.Get(), targetDir()); e == nil {
+				sub("同步位置：" + target)
+			}
+		})
+		sub("连接时会自动创建所需目录，写入并清理临时文件以检查同步是否安全。")
+		passwordField("恢复密钥（已有云库或读取历史时使用）", key)
+		sub("仅备份一次会保存独立文件，不会开启同步。")
+		flow(func() {
+			link("只读历史", func() {
+				withTarget(func(c dav.Client) {
+					if core.KeyID(c.Key) == "" {
+						notice.Set("请填写恢复密钥")
+						return
+					}
+					ask("读取历史", c.Target+"backups/", "查看", func() { historyList(c, "") })
+				})
+			})
+			link("仅备份一次", func() {
+				withTarget(offerArchive)
+			})
+		})
+		if state.Archive != "" {
+			sub("最近独立备份 " + state.Archive)
+		}
+	})
 }
 
 func cloudHistory() {

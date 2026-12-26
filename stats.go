@@ -51,18 +51,10 @@ func statsPage() func() {
 					tap(func() { shift(-1) }).Label("上月").Children(func() { symbol("ChevronLeft", 19, ink()) })
 					spacer()
 					tap(func() {
-						dialog = func() {
-							title("选择月份")
-							v := val(month.Peek())
-							field("YYYY-MM", v)
-							btn("确定", func() {
-								if validDay(v.Peek() + "-01") {
-									move(v.Peek())
-									modal.Set(false)
-								}
-							})
-						}
-						modal.Set(true)
+						openPicker(func() {
+							pickerHeader("选择月份", "本月", func() { move(day[:7]); closePicker() })
+							pickerBody(0, func() { monthBrowser(start, nil, move) })
+						})
 					}).Children(func() { text(start.Format("2006 年 1 月"), dim(19, 16), ink()).Style(s.FontWeight(650)) })
 					spacer()
 					tap(func() { shift(1) }).Label("下月").Children(func() { symbol("ChevronRight", 19, ink()) })
