@@ -16,8 +16,9 @@ def prepare():
     config = json.loads(Path("mygo.json").read_text())
     version = config["version"]
     current = version_tuple(version)
-    if current <= (1, 0, 1) or "versionCode" in config["android"]:
-        raise ValueError("Use version >= 1.0.2 and let MyGo derive versionCode")
+    # MyGo maps both 0.0.0 and 0.0.1 to Android versionCode 1.
+    if current == (0, 0, 0) or "versionCode" in config["android"]:
+        raise ValueError("Use version >= 0.0.1 and let MyGo derive versionCode")
     previous = os.environ.get("PREVIOUS_TAG", "")
     if previous and current <= version_tuple(previous.removeprefix("v")):
         print("Version already published or older, skipping")
