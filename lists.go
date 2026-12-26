@@ -203,7 +203,7 @@ func groupsPage() func() {
 			if len(ids) == 0 {
 				sub("还没有标签，可以为事项添加多个标签。")
 			}
-			stack(func() {
+			card(func() {
 				for _, id := range ids {
 					l := g[id]
 					if id == "-" {

@@ -131,7 +131,7 @@ func statsPage() func() {
 				if count == 0 {
 					sub("没有到期事项")
 				}
-				stack(func() {
+				card(func() {
 					for _, id := range v.List {
 						if sel == "" || state.Data.Items[id].History.Due == sel {
 							count--

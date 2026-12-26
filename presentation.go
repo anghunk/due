@@ -22,7 +22,11 @@ func heading(name string, secondary bool, action func()) {
 		if secondary {
 			tap(back).Style(s.Padding(0), s.MinHeight(36), touchPad(6, 14)).Label("返回").Children(func() { symbol("ArrowLeft", 19, ink()) })
 		}
-		text(name, dim(24, 20), ink()).Style(s.FontWeight(650), s.Grow(1))
+		size := dim(24, 20)
+		if !secondary {
+			size = dim(32, 27)
+		}
+		text(name, size, ink()).Style(s.FontWeight(650), s.Grow(1))
 		if action != nil {
 			action()
 		}
@@ -52,6 +56,9 @@ func menuLine(k, label, detail string, height int, fn func()) {
 	})
 }
 func stack(fn func()) { ui.Column().Style(s.Width(s.Fill)).Children(fn) }
+func card(fn func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Background(color("#ffffff", "#1c1d21")), s.Radius(22), s.Padding(0, float32(dim(20, 14))), s.Overflow(s.Clip)).Children(fn)
+}
 func noteCard(t, desc string) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(10), s.MinHeight(dim(106, 80)), s.Justify(s.Center), s.Background(wash()), s.Padding(dim(22, 14), float32(dim(24, 17))), s.Radius(21)).Children(func() {
 		text(t, 20, green()).Style(s.FontWeight(650))

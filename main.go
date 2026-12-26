@@ -6,6 +6,7 @@ import (
 	"due/core"
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
+	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"runtime"
@@ -27,7 +28,7 @@ func main() {
 	mygo.App.SetLanguages("zh-Hans")
 	mygo.App.SetLocale("zh-Hans")
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{Title: "到期清单 · Due", Content: ui.View(root), BackgroundColor: "light-dark(#fffefa, #16241f)"})
+		mygo.NewWindow(mygo.WindowOptions{Title: "到期清单 · Due", Content: ui.View(root), BackgroundColor: "light-dark(#f3f4f7, #101113)"})
 	})
 	if err := mygo.App.Run(); err != nil {
 		panic(err)
@@ -42,12 +43,12 @@ func color(l, d string) s.Color {
 	}
 	return s.Hex(l)
 }
-func bg() s.Color    { return color("#fffefa", "#16241f") }
-func ink() s.Color   { return color("#263d34", "#e6f3ea") }
+func bg() s.Color    { return color("#f3f4f7", "#101113") }
+func ink() s.Color   { return color("#191c20", "#f5f5f7") }
 func green() s.Color { return color("#14765e", "#91d7bc") }
-func muted() s.Color { return color("#5e716a", "#b7cdc2") }
+func muted() s.Color { return color("#626771", "#b5bbc4") }
 func wash() s.Color  { return color("#e6f4ee", "#284438") }
-func line() s.Color  { return color("#e7edea", "#314639") }
+func line() s.Color  { return color("#e6e7eb", "#333539") }
 func red() s.Color   { return color("#ac4030", "#ffac99") }
 func narrow() bool   { return ctx.Size().Get().Width < 760 || runtime.GOOS == "android" }
 func text(t string, size int, c s.Color) ui.Element {
@@ -157,8 +158,9 @@ func root() {
 				tap(func() { notice.Set("") }).Style(s.MaxWidth(s.Fill)).Children(func() { ui.Text(notice).Style(s.TextColor(green()), s.FontSize(14)) })
 			})
 			router.View(page).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+			floatingNavigation()
 			ui.Show(func() bool { return notice.Get() == "已保存在本机" }, func() {
-				tap(func() { notice.Set("") }).Style(s.Position(s.Absolute), s.Bottom(dim(22, 76)), s.AlignSelf(s.Center), s.Background(wash()), s.Padding(8, 18), s.Gap(8)).Children(func() {
+				tap(func() { notice.Set("") }).Style(s.Position(s.Absolute), s.Bottom(dim(22, 96)), s.AlignSelf(s.Center), s.Background(wash()), s.Padding(8, 18), s.Gap(8)).Children(func() {
 					symbol("CircleCheck", 18, green())
 					text("已保存在本机", 14, green())
 				})
@@ -246,8 +248,8 @@ func page(r *ui.Route) {
 					spacer()
 					ui.Box().Style(s.Width(44))
 				})
-			} else {
-				header(name)
+			} else if narrow() {
+				header()
 			}
 		})
 		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center)).Children(func() {
@@ -255,7 +257,15 @@ func page(r *ui.Route) {
 			if name == "edit" || name == "renew" {
 				gap = dim(17, 13)
 			}
-			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(width), s.Padding(4, 18, 40), s.Dynamic(func() s.Attr {
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(width), s.Dynamic(func() s.Attr {
+				if !narrow() {
+					return s.Padding(98, 18, 40)
+				}
+				if name == "edit" || name == "appearance" {
+					return s.Padding(4, 18, 40)
+				}
+				return s.Padding(4, 18, 104)
+			}), s.Dynamic(func() s.Attr {
 				if name == "stats" && narrow() {
 					return s.Gap(5)
 				}
@@ -271,18 +281,11 @@ func page(r *ui.Route) {
 			})
 		})
 		ui.Dynamic(func() {
-			if !narrow() || name == "appearance" {
-				return
+			if narrow() && name == "edit" && saveItem != nil {
+				ui.Column().Style(s.Width(s.Fill), s.MaxWidth(width), s.Padding(5, 18, 14)).Children(func() {
+					call("保存事项", saveItem)
+				})
 			}
-			if name == "edit" {
-				if saveItem != nil {
-					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(width), s.Padding(5, 18, 14)).Children(func() {
-						call("保存事项", saveItem)
-					})
-				}
-				return
-			}
-			ui.Row().Style(s.Width(s.Fill), s.Padding(5, 6), s.Justify(s.SpaceAround), s.BorderWidth(1, 0, 0), s.BorderColor(line())).Children(func() { nav(section(name)) })
 		})
 	})
 }
@@ -301,20 +304,54 @@ func section(name string) string {
 	}
 	return "/"
 }
-func header(name string) {
+func currentPage() string {
+	return strings.SplitN(strings.TrimPrefix(router.Path(), "/"), "/", 2)[0]
+}
+
+// Keep the glass and selection alive while sibling routes change underneath.
+func floatingNavigation() {
+	ui.DynamicOn(func() [3]bool {
+		name := currentPage()
+		return [3]bool{narrow(), ctx.Theme().Dark, narrow() && (name == "edit" || name == "appearance")}
+	}, func(mode [3]bool) {
+		if mode[2] {
+			return
+		}
+		if !mode[0] {
+			header()
+			return
+		}
+		glassBar(420, 16).Style(s.Bottom(16), s.Padding(5), s.Radius(33)).Children(nav)
+	})
+}
+
+func glassBar(maxWidth, margin float32) ui.Element {
+	inset := func() float32 { return max(margin, (ctx.Size().Get().Width-maxWidth)/2) }
+	return ui.Row().Style(s.Position(s.Absolute), s.Dynamic(func() s.Attr { return s.Left(inset()) }), s.Dynamic(func() s.Attr { return s.Right(inset()) }), s.Align(s.Center),
+		s.Shadow(s.BoxShadow{Y: 5, Blur: 18, Color: s.RGBA(15, 23, 32, .14)})).
+		Material(glass.Glass{Interactive: true})
+}
+
+func header() {
 	small := narrow()
 	compact := ctx.Size().Get().Width < 300
 	gap := dim(22, 11)
 	if compact {
 		gap = 4
 	}
-	ui.Row().Style(s.Width(s.Fill), s.MaxWidth(992), s.Align(s.Center), s.Padding(0, float32(dim(18, 16))), s.MinHeight(dim(88, 67)), s.Gap(gap)).Children(func() {
+	var bar ui.Element
+	if small {
+		bar = ui.Row().Style(s.Width(s.Fill), s.Padding(0, 16), s.MinHeight(67))
+	} else {
+		bar = glassBar(956, 18).Style(s.Top(16), s.Radius(32), s.MinHeight(62), s.Padding(0, 12))
+	}
+	bar.Style(s.Align(s.Center), s.Gap(gap)).Children(func() {
 		tap(func() { open("/") }).Label("首页").Style(s.Padding(0), touchPad(4, 5)).Children(func() {
 			size := dim(40, 34)
 			ui.Image(func() ui.ImageSource { return iconBitmap(currentIcon.Get()) }).Style(s.Width(size), s.Height(size))
 		})
 		if !small {
-			ui.Row().Style(s.MarginLeft(31), s.Gap(8)).Children(func() { nav(section(name)) })
+			ui.Row().Style(s.Width(312)).Children(nav)
 		}
 		spacer()
 		ui.Dynamic(func() {
@@ -347,30 +384,47 @@ func header(name string) {
 		})
 	})
 }
-func nav(path string) {
-	for i, t := range titles {
-		b := tap(func() {
-			if router.Path() != routes[i] {
-				open(routes[i])
+func nav() {
+	small := narrow()
+	height := dim(42, 54)
+	selected := func() string { return section(currentPage()) }
+	ui.Row().Style(s.Width(s.Fill), s.Height(height)).Children(func() {
+		ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Height(height), s.Width(s.Percent(25)), s.Radius(height/2),
+			s.Background(color("#E9E9EB", "#48484A")),
+			s.Dynamic(func() s.Attr {
+				for i, path := range routes {
+					if path == selected() {
+						return s.Left(s.Percent(float32(i * 25)))
+					}
+				}
+				return s.Left(0)
+			}), ui.Animate(&ui.Transition{Animation: ui.Snappy, Position: true}))
+		for i, t := range titles {
+			b := tap(func() {
+				if router.Path() != routes[i] {
+					open(routes[i])
+				}
+			}).Label(t).Style(s.Width(s.Percent(25)), s.Height(height), s.HitSlop(0), s.Padding(0), s.Gap(2),
+				s.Pressed(s.Scale(.94)), ui.Animate(&ui.Transition{Animation: ui.Snappy}))
+			if small {
+				b.Style(s.Direction(s.Vertical))
 			}
-		}).Style(s.Padding(10, 16))
-		c := color("#51645e", "#accabd")
-		weight := 500
-		if path == routes[i] {
-			if !narrow() {
-				b.Style(s.Background(wash()))
-			}
-			c = green()
-			weight = 650
+			b.Children(func() {
+				ui.DynamicOn(func() bool { return selected() == routes[i] }, func(active bool) {
+					c, weight := color("#48484A", "#CCCCCE"), 500
+					if active {
+						c, weight = green(), 700
+					}
+					if small {
+						glyph := tabIcons[i].outline
+						if active {
+							glyph = tabIcons[i].filled
+						}
+						ui.Icon(glyph).Style(s.Width(23), s.Height(23), s.TextColor(c))
+					}
+					text(t, dim(15, 11), c).Style(s.FontWeight(weight))
+				})
+			})
 		}
-		if narrow() {
-			b.Style(s.Direction(s.Vertical), s.MinHeight(48), s.HitSlop(0), s.Grow(1), s.Gap(4), s.Padding(0))
-		}
-		b.Children(func() {
-			if narrow() {
-				icon(i+1, 21, c)
-			}
-			text(t, dim(14, 11), c).Style(s.FontWeight(weight))
-		})
-	}
+	})
 }

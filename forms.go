@@ -549,7 +549,7 @@ func detail(id string) {
 		}
 		listing(core.Filter{Category: k})
 	})
-	stack(func() {
+	card(func() {
 		menuItem("CalendarDays", "到期日", x.History.Due, edit)
 		if len(x.Tags) == 0 {
 			menuItem("Tag", "标签", "未添加", edit)

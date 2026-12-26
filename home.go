@@ -31,7 +31,7 @@ func home() {
 			sub("数据先保存在这台设备上。换设备之前，请记得备份或连接 WebDAV。")
 			call("添加第一件事", func() { open("/edit") })
 			sub("已经用过到期清单？")
-			stack(func() {
+			card(func() {
 				menuItem("ArchiveRestore", "从备份恢复", "", func() { open("/files") })
 				menuItem("Cloud", "连接 WebDAV", "", func() { open("/cloud") })
 			})
@@ -59,7 +59,7 @@ func home() {
 	}
 	landscape(date, msg, desc, false, func() { listing(core.Filter{Start: day, End: core.Shift(day, 6)}) })
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.MarginTop(dim(15, 10))).Children(func() {
-		text("最近到期", dim(19, 17), ink()).Style(s.FontWeight(650))
+		text("最近到期", dim(23, 20), ink()).Style(s.FontWeight(650))
 		spacer()
 		tap(func() { listing(core.Filter{}) }).Style(s.Padding(0), s.MinHeight(26), touchPad(11, 4)).Children(func() { text("查看全部", 13, muted()); symbol("ChevronRight", 16, muted()) })
 	})
@@ -70,7 +70,10 @@ func home() {
 			entry("前往回收站", func() { open("/trash") })
 		}
 	}
-	ui.Column().Style(s.Width(s.Fill), s.MarginTop(dim(-5, -8))).Children(func() {
+	if len(upcoming) == 0 {
+		return
+	}
+	card(func() {
 		for index, id := range upcoming[:min(5, len(upcoming))] {
 			itemLine(id, v.Days[id], index == min(5, len(upcoming))-1, false)
 		}

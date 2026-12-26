@@ -25,14 +25,14 @@ func settings() {
 		}
 		landscape("同步状态", status.Get(), desc, true, func() { open("/cloud") })
 	})
-	stack(func() {
+	card(func() {
 		menuItem("CloudCheck", "数据与同步", "", func() { open("/cloud") })
 		menuItem("ArchiveRestore", "备份与恢复", fmt.Sprintf("%d 份本地快照", len(state.Copies)), func() { open("/files") })
 		menuItem("ArrowLeftRight", "导入导出", "", func() { open("/files") })
 		menuItem("Trash2", "回收站", fmt.Sprintf("%d 件", len(state.Data.View(day, "", core.Filter{Trash: true}).List)), func() { open("/trash") })
 	})
 	ui.Box().Style(s.Height(4))
-	stack(func() {
+	card(func() {
 		menuItem("Moon", "外观", state.Theme, func() { open("/appearance") })
 		menuItem("Info", "关于与隐私", "", func() { open("/about") })
 	})
