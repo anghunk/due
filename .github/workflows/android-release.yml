@@ -11,7 +11,7 @@ jobs:
   release:
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && !github.event.repository.private
     concurrency: due-android-release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +40,7 @@ jobs:
       - name: Build APK
         if: steps.meta.outputs.tag
         run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006"
           DUE_JDK="$JAVA_HOME" bash build.sh android
       - name: Sign and verify APK
         if: steps.meta.outputs.tag
