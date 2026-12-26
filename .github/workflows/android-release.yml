@@ -1,0 +1,77 @@
+name: Android Release
+on:
+  push:
+    paths: [mygo.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && !github.event.repository.private
+    concurrency: due-android-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: meta
+        name: Check version and prepare release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft==false and .prerelease==false) | .tag_name')
+          export PREVIOUS_TAG
+          PREVIOUS_TAG=$(printf '%s\n' "$releases" | sed -nE '/^v[0-9]+\.[0-9]+\.[0-9]+$/p' | sort -V | tail -1)
+          python3 android/release.py
+      - uses: actions/setup-go@v5
+        if: steps.meta.outputs.tag
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        if: steps.meta.outputs.tag
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build APK
+        if: steps.meta.outputs.tag
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006"
+          DUE_JDK="$JAVA_HOME" bash build.sh android
+      - name: Sign and verify APK
+        if: steps.meta.outputs.tag
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          EXPECTED: ${{ vars.ANDROID_CERT_SHA256 }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/release.jks"' EXIT
+          printf '%s' "${KEYSTORE:?}" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          export KEY_PASS="${KEY_PASS:-$STORE_PASS}"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          apk="due-$VERSION.apk"
+          "$signer" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias "${KEY_ALIAS:?}" \
+            --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out "$apk" "dist/android/$apk"
+          cert=$("$signer" verify --verbose --print-certs "$apk")
+          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$cert")
+          expected=$(tr -d ':' <<< "${EXPECTED:?}" | tr 'A-F' 'a-f')
+          [[ "$actual" == "$expected" && "$actual" =~ ^[0-9a-f]{64}$ && "$cert" != *"CN=Android Debug"* ]]
+          sha256sum "$apk" > "$apk.sha256"
+      - name: Publish stable release
+        if: steps.meta.outputs.tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          gh release create "$TAG" "due-$VERSION.apk" "due-$VERSION.apk.sha256" \
+            --target "$GITHUB_SHA" --title "Due $TAG" --notes-file "$RUNNER_TEMP/notes.md" --latest

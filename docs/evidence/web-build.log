@@ -1,0 +1,13 @@
+
+  MyGo!!!!! v1.0.0-beta.16  build
+
+  ○ Compiling js/wasm
+  ✓ Compiled js/wasm  1.1s
+
+  ✓ Built Due 1.0.0 in 1.1s
+
+    dist/web/
+      index.html                  3 KB
+      due.dc3c289926f8.wasm    24.4 MB
+      wasm_exec.js               17 KB
+      icon.png                   38 KB

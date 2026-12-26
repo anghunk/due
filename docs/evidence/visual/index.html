@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Due · 原型与实机对照</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:clamp(14px,3vw,40px);max-width:1800px;background:#fffefa;color:#263d34;font:15px/1.6 system-ui,"PingFang SC",sans-serif}header,nav,section{display:flex;gap:12px;align-items:center;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:12px}h1{font-size:23px;margin:0}button,select,a{font:inherit;color:#14765e}button,select{border:0;border-radius:24px;padding:8px 16px;cursor:pointer;background:#e6f4ee}button:disabled{opacity:.4;cursor:default}button[aria-pressed=true]{background:#14765e;color:white}p{color:#5e716a}figure{margin:18px auto;border-radius:20px;background:#e9eee9;overflow:hidden}img{display:block;width:100%;margin:auto}section{justify-content:center}input{width:min(420px,48vw);accent-color:#14765e}#overlay{position:relative;max-width:1064px;margin:16px auto;aspect-ratio:1064/760;overflow:hidden}#overlay div{position:absolute;inset:0;background-size:205.6391% auto;background-position:1.78% 75.64%}#overlay div+div{background-position:98.22% 75.64%;border-left:0}#line{position:absolute;top:0;bottom:0;border-left:2px solid #14765e}footer{margin-top:15px;color:#5e716a;font-size:13px}[hidden]{display:none!important}
+</style>
+<header><h1>Due · 原型与实机对照</h1><a href="../../Due-screens.html">查看原始图册</a></header>
+<nav><button id="prev" aria-label="上一页">←</button><select aria-label="页面"></select><button id="next" aria-label="下一页">→</button><button id="pair">左右对照</button><button id="wipe">滑动对照</button><button id="device">Android 模拟器</button><a id="original" target="_blank">查看原尺寸</a></nav>
+<p id="notes"></p>
+<figure><img alt="界面截图"><div id="overlay" hidden><div></div><div></div><span id="line"></span></div></figure>
+<section hidden>原型<input type="range" min="0" max="100" value="50" aria-label="原型与当前界面分界">当前 Web</section>
+<footer>2026-12-26 · Web 1064 × 760，另附窄屏首页。Android 为 API 35 模拟器原始截图。截图包含隔离样本，连接状态、条数、时间及金额随样本变化。方向键可切换页面。</footer>
+<script>
+const $=s=>document.querySelector(s),sel=$('select'),img=$('img'),slider=$('input'),overlay=$('#overlay')
+const titles=['窄屏首页','首页','全部事项','添加事项','事项详情','记录续期','分类','统计','我的','数据与同步','处理冲突','恢复预览','回收站','首次打开','深色首页']
+const devices={0:'home',1:'home',3:'add',4:'detail',5:'renew',6:'groups',7:'stats',8:'me',9:'cloud'}
+const notes={0:'窄屏 Web 不绘制手机系统状态栏。可切换模拟器查看原生界面。',3:'网页已展开更多信息。模拟器截图为首次进入时的收起状态。',6:'本机样本自定义了第五个分类，编辑入口在分类对应的事项清单内。',8:'当前设备仅保存在本机。同步时间和快照数量来自设备。',9:'原型已连接，实际处于未连接状态。点击连接后展开设置。',10:'本次使用本机和导入备份的续期冲突，保留完整历史与导出入口。',11:'当前导入样本含六项，额外保留另存与替换操作。',13:'本机额外显示离线缓存是否就绪。'}
+for(let i of [...Array.from({length:14},(_,j)=>j+1),0])sel.add(new Option((i?String(i).padStart(2,'0')+'　':'')+titles[i],i))
+let mode='pair'
+function split(){
+ overlay.children[1].style.clipPath='inset(0 0 0 '+slider.value+'%)'
+ $('#line').style.left=slider.value+'%'
+}
+function draw(){
+ const i=Number(sel.value),url='due-'+i+'.png'
+ if(mode==='device'&&!devices[i]||mode==='wipe'&&!i)mode='pair'
+ $('#wipe').disabled=!i
+ $('#device').disabled=!devices[i]
+ for(let k of ['pair','device','wipe'])$('#'+k).setAttribute('aria-pressed',k===mode)
+ img.src=mode==='device'?'android-'+devices[i]+'.png':url
+ img.alt=titles[i]
+ img.style.maxWidth=mode==='device'?'min(100%, 39vh)':i?'100%':'808px'
+ $('#original').href=img.src
+ img.hidden=mode==='wipe'
+ overlay.hidden=$('section').hidden=!img.hidden
+ for(const el of overlay.querySelectorAll('div'))el.style.backgroundImage='url('+url+')'
+ split()
+ $('#notes').textContent=notes[i]||'原型与当前版本按相同画布尺寸展示，可拖动分界线核对位置。'
+}
+function move(d){sel.selectedIndex=(sel.selectedIndex+d+sel.length)%sel.length;draw()}
+$('#prev').onclick=()=>move(-1)
+$('#next').onclick=()=>move(1)
+slider.oninput=split
+sel.onchange=draw
+for(let k of ['pair','device','wipe'])$('#'+k).onclick=()=>{mode=k;draw()}
+document.onkeydown=e=>{if(e.target===sel||e.target===slider)return;if(e.key==='ArrowLeft')move(-1);if(e.key==='ArrowRight')move(1)}
+draw()
+</script>
+</html>

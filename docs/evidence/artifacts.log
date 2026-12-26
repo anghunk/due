@@ -1,0 +1,37 @@
+openjdk version "21.0.10" 2026-01-20
+OpenJDK Runtime Environment (build 21.0.10+-117844308-b1163.108)
+OpenJDK 64-Bit Server VM (build 21.0.10+-117844308-b1163.108, mixed mode)
+all modules verified
+?   	due	[no test files]
+?   	due/core	[no test files]
+?   	due/dav	[no test files]
+test of Due-web.zip OK
+ZIP and SW asset checks OK
+test certificate absent from native binaries
+Content-type: application/wasm
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Signer #1 certificate DN: C=US, O=Android, CN=Android Debug
+package: name='app.shanye.due' versionCode='10001' versionName='1.0.0' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+sdkVersion:'26'
+targetSdkVersion:'36'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.ACCESS_NETWORK_STATE'
+uses-permission: name='app.shanye.due.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+native-code: 'arm64-v8a'
+      A: android:allowBackup(0x01010280)=(type 0x12)0x0
+      A: android:fullBackupContent(0x010104eb)=(type 0x12)0x0
+      A: android:dataExtractionRules(0x0101063e)=@0x7f120000
+
+jar 已验证。
+
+警告:
+此 jar 包含其证书链无效的条目。原因: PKIX path building failed: sun.security.provider.certpath.SunCertPathBuilderException: unable to find valid certification path to requested target
+此 jar 包含其签名者证书为自签名证书的条目。
+此 jar 包含的签名没有时间戳。如果没有时间戳, 则在其中任一签名者证书到期 (最早为 2056-09-22) 之后, 用户可能无法验证此 jar。
+Due-web.zip: OK
+android/due-1.0.0.apk: OK
+android/due-1.0.0.aab: OK

@@ -1,0 +1,376 @@
+//go:build js || android
+
+package main
+
+import (
+	"due/core"
+	"github.com/egoist/mygo"
+	_ "github.com/egoist/mygo/locales/zh-Hans"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"runtime"
+	"strings"
+	"time"
+)
+
+var router = ui.NewRouter("/")
+var modal = ui.NewSignal(false)
+var dialog func()
+var dirty func() bool
+var routes = []string{"/", "/groups", "/stats", "/me"}
+var titles = []string{"首页", "分类", "统计", "我的"}
+var nextFilter core.Filter
+var focusSearch bool
+
+func main() {
+	mygo.App.SetName("Due")
+	mygo.App.SetLanguages("zh-Hans")
+	mygo.App.SetLocale("zh-Hans")
+	mygo.App.WhenReady(func() {
+		mygo.NewWindow(mygo.WindowOptions{Title: "到期清单 · Due", Content: ui.View(root), BackgroundColor: "light-dark(#fffefa, #16241f)"})
+	})
+	if err := mygo.App.Run(); err != nil {
+		panic(err)
+	}
+}
+func themes() (*ui.Theme, *ui.Theme) {
+	return ui.LightTheme().WithAccent(s.Hex("#14765e")), ui.DarkTheme().WithAccent(s.Hex("#91d7bc"))
+}
+func color(l, d string) s.Color {
+	if ctx.Theme().Dark {
+		return s.Hex(d)
+	}
+	return s.Hex(l)
+}
+func bg() s.Color    { return color("#fffefa", "#16241f") }
+func ink() s.Color   { return color("#263d34", "#e6f3ea") }
+func green() s.Color { return color("#14765e", "#91d7bc") }
+func muted() s.Color { return color("#5e716a", "#b7cdc2") }
+func wash() s.Color  { return color("#e6f4ee", "#284438") }
+func line() s.Color  { return color("#e7edea", "#314639") }
+func red() s.Color   { return color("#ac4030", "#ffac99") }
+func narrow() bool   { return ctx.Size().Get().Width < 760 || runtime.GOOS == "android" }
+func text(t string, size int, c s.Color) ui.Element {
+	return ui.Text(t).Style(s.TextColor(c), s.FontSize(size), s.MinWidth(0))
+}
+func title(t string) { text(t, 21, ink()).Style(s.FontWeight(s.Bold)) }
+func sub(t string)   { ui.Text(t).Style(s.FontSize(14), s.TextColor(muted), s.MinWidth(0)) }
+func row(fn func())  { ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(fn) }
+func flow(fn func()) {
+	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(fn)
+}
+func spacer()                  { ui.Box().Style(s.Grow(1)) }
+func icon(i, n int, c s.Color) { ui.Icon(icons[i]).Style(s.Width(n), s.Height(n), s.TextColor(c)) }
+
+// Increase touch targets without scaling the artwork inside them.
+func touchPad(vertical, horizontal float32) s.Attr {
+	if !narrow() {
+		return s.HitSlop(0)
+	}
+	return s.HitSlop(vertical, horizontal)
+}
+func tap(fn func()) ui.Element {
+	return ui.Row().Focusable().OnClick(fn).Style(s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), touchPad(3, 0), s.Gap(6), s.MinHeight(42), s.Padding(6, 10), s.Radius(24), s.Hover(s.Opacity(.83)))
+}
+func link(t string, fn func()) { tap(fn).Children(func() { text(t, 15, green()) }) }
+func btn(t string, fn func()) {
+	tap(fn).Style(s.Background(green()), s.Padding(10, 20), s.Hover(s.Opacity(.87))).Children(func() { text(t, 15, bg()).Style(s.FontWeight(600)) })
+}
+func danger(t string, fn func()) { tap(fn).Children(func() { text(t, 15, red()) }) }
+func bar(fn func()) ui.Element {
+	return tap(fn).Style(s.Width(s.Fill), s.HitSlop(0), s.Radius(0), s.Justify(s.Start), s.Padding(12, 0), s.MinHeight(dim(62, 54)), s.Gap(dim(14, 10)), s.BorderWidth(0, 0, 1, 0), s.BorderColor(line()))
+}
+func entry(t string, fn func()) {
+	bar(fn).Children(func() { text(t, 16, ink()).Style(s.Grow(1)); icon(9, 17, muted()) })
+}
+func open(path string) { notice.Set(""); router.Push(path) }
+func back() {
+	if router.CanGoBack() {
+		router.Back()
+	} else {
+		router.Replace("/")
+	}
+}
+func listing(f core.Filter) { nextFilter = f; open("/list/" + core.ID()) }
+func ask(t, msg, yes string, fn func()) {
+	dialog = func() {
+		title(t)
+		ui.ScrollView().Style(s.MaxHeight(ctx.Size().Get().Height*.53), s.Width(s.Fill)).Children(func() { text(msg, 15, ink()).Selectable() })
+		flow(func() { link("取消", func() { modal.Set(false) }); btn(yes, func() { modal.Set(false); fn() }) })
+	}
+	modal.Set(true)
+}
+func root() {
+	ctx = ui.Current()
+	setup()
+	prepareCache()
+	refresh()
+	router.BeforeNavigate = func(e ui.NavigationEvent) bool {
+		if modal.Peek() {
+			modal.Set(false)
+			return false
+		}
+		if writing {
+			return false
+		}
+		if dirty != nil && dirty() {
+			ask("放弃修改？", "取消可继续编辑，放弃后输入不会保存。", "放弃修改", func() {
+				dirty = nil
+				if e.Kind == ui.NavigateBack {
+					back()
+				} else if e.Kind == ui.NavigateForward {
+					router.Forward()
+				} else {
+					open(e.To)
+				}
+			})
+			return false
+		}
+		dirty = nil
+		notice.Set("")
+		return true
+	}
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		if modal.Peek() {
+			modal.Set(false)
+		} else if router.CanGoBack() {
+			back()
+		}
+	})
+	ui.Dialog(modal, func(p ui.Element) { p.Style(s.Gap(16), s.Padding(20), s.Background(bg())); dialog() })
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Dynamic(func() s.Attr { return s.Background(bg()) })).Children(func() {
+		ui.DynamicOn(func() bool { return rev.Get() > 0 }, func(ok bool) {
+			if !ok {
+				spacer()
+				title("到期清单 · Due")
+				ui.Text(func() string {
+					if notice.Get() != "" {
+						return notice.Get()
+					}
+					return "正在读取本机数据…"
+				})
+				link("重试", refresh)
+				spacer()
+				return
+			}
+			ui.Show(func() bool { return notice.Get() != "" && notice.Get() != "已保存在本机" }, func() {
+				tap(func() { notice.Set("") }).Style(s.MaxWidth(s.Fill)).Children(func() { ui.Text(notice).Style(s.TextColor(green()), s.FontSize(14)) })
+			})
+			router.View(page).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+			ui.Show(func() bool { return notice.Get() == "已保存在本机" }, func() {
+				tap(func() { notice.Set("") }).Style(s.Position(s.Absolute), s.Bottom(dim(22, 76)), s.AlignSelf(s.Center), s.Background(wash()), s.Padding(8, 18), s.Gap(8)).Children(func() {
+					symbol("CircleCheck", 18, green())
+					text("已保存在本机", 14, green())
+				})
+			})
+
+		})
+	})
+	go func() {
+		for range time.Tick(time.Second) {
+			ctx.Post(tick)
+		}
+	}()
+}
+func page(r *ui.Route) {
+	parts := strings.Split(strings.TrimPrefix(r.Path(), "/"), "/")
+	name, id := parts[0], ""
+	if len(parts) > 1 {
+		id = parts[1]
+	}
+	if name == "edit" || name == "renew" || name == "restore" || name == "cloud" {
+		r.KeepAlive(false)
+	}
+	f, focus := nextFilter, focusSearch
+	if name == "list" {
+		nextFilter = core.Filter{}
+		focusSearch = false
+	}
+	primary := name == "" || name == "groups" || name == "stats" || name == "me"
+	// These sibling tabs include the same header and navigation. PageAuto
+	// would slide the entire frame from home and fade it between peers.
+	if primary {
+		r.Transition(ui.PageNone)
+	}
+	width := float32(696)
+	if (primary && name != "me") || name == "list" {
+		width = 992
+	}
+	var body, saveItem func()
+	switch name {
+	case "edit":
+		body = editor(id, func(save func()) { saveItem = save })
+	case "renew":
+		body = renewForm(id, r.Query("event"))
+	case "list":
+		body = listPage(f, focus)
+	case "trash":
+		body = listPage(core.Filter{Trash: true}, false)
+	case "stats":
+		body = statsPage()
+	case "groups":
+		body = groupsPage()
+	case "cloud":
+		body = cloudPage()
+	case "files":
+		body = filesPage
+	case "restore":
+		body = restorePage()
+	case "about":
+		body = about
+	case "appearance":
+		body = appearance
+	case "me":
+		body = settings
+	case "item":
+		body = func() { detail(id) }
+	default:
+		body = home
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center)).Children(func() {
+		ui.DynamicOn(func() [3]bool {
+			return [3]bool{narrow(), ctx.Theme().Dark, ctx.Size().Get().Width < 300}
+		}, func(_ [3]bool) {
+			if (name == "appearance" || name == "edit") && narrow() {
+				ui.Row().Style(s.Width(s.Fill), s.Padding(0, 8), s.MinHeight(54), s.Align(s.Center)).Children(func() {
+					tap(back).Label("返回").Style(s.Width(44), s.Padding(0)).Children(func() { symbol("ChevronLeft", 23, ink()) })
+					spacer()
+					caption := "外观"
+					if name == "edit" {
+						caption = "添加事项"
+						if id != "" {
+							caption = "编辑事项"
+						}
+					}
+					text(caption, 18, ink()).Style(s.FontWeight(650))
+					spacer()
+					ui.Box().Style(s.Width(44))
+				})
+			} else {
+				header(name)
+			}
+		})
+		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center)).Children(func() {
+			gap := 14
+			if name == "edit" || name == "renew" {
+				gap = dim(17, 13)
+			}
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(width), s.Padding(4, 18, 40), s.Dynamic(func() s.Attr {
+				if name == "stats" && narrow() {
+					return s.Gap(5)
+				}
+				return s.Gap(gap)
+			})).Children(func() {
+				if name == "edit" || name == "renew" || name == "cloud" || name == "stats" || name == "list" || name == "trash" || name == "groups" || name == "restore" {
+					body()
+				} else {
+					ui.DynamicOn(func() [3]int {
+						return [3]int{rev.Get(), boolNum(ctx.Theme().Dark), int(ctx.Size().Get().Width)}
+					}, func(_ [3]int) { body() })
+				}
+			})
+		})
+		ui.Dynamic(func() {
+			if !narrow() || name == "appearance" {
+				return
+			}
+			if name == "edit" {
+				if saveItem != nil {
+					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(width), s.Padding(5, 18, 14)).Children(func() {
+						call("保存事项", saveItem)
+					})
+				}
+				return
+			}
+			ui.Row().Style(s.Width(s.Fill), s.Padding(5, 6), s.Justify(s.SpaceAround), s.BorderWidth(1, 0, 0), s.BorderColor(line())).Children(func() { nav(section(name)) })
+		})
+	})
+}
+func boolNum(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+func section(name string) string {
+	switch name {
+	case "stats", "groups":
+		return "/" + name
+	case "me", "appearance", "about", "cloud", "files", "restore", "trash":
+		return "/me"
+	}
+	return "/"
+}
+func header(name string) {
+	small := narrow()
+	compact := ctx.Size().Get().Width < 300
+	gap := dim(22, 11)
+	if compact {
+		gap = 4
+	}
+	ui.Row().Style(s.Width(s.Fill), s.MaxWidth(992), s.Align(s.Center), s.Padding(0, float32(dim(18, 16))), s.MinHeight(dim(88, 67)), s.Gap(gap)).Children(func() {
+		tap(func() { open("/") }).Label("首页").Style(s.Padding(0), touchPad(4, 5)).Children(func() {
+			size := dim(40, 34)
+			ui.Image(func() ui.ImageSource { return iconBitmap(currentIcon.Get()) }).Style(s.Width(size), s.Height(size))
+		})
+		if !small {
+			ui.Row().Style(s.MarginLeft(31), s.Gap(8)).Children(func() { nav(section(name)) })
+		}
+		spacer()
+		ui.Dynamic(func() {
+			value := status.Get()
+			key, tint := "Cloud", green()
+			switch value {
+			case "仅本机":
+				key = "HardDrive"
+			case "同步中":
+				key = "RefreshCw"
+			case "已同步":
+				key = "CloudCheck"
+			case "已暂停":
+				key = "CloudPause"
+			case "待解锁":
+				key = "KeyRound"
+			case "需要处理", "同步失败":
+				key, tint = "CloudAlert", red()
+			}
+			tap(func() { open("/cloud") }).Label("数据与同步，"+value).Style(s.Padding(0), s.MinWidth(dim(24, 40)), touchPad(3, 4)).Children(func() {
+				symbol(key, dim(23, 21), tint)
+			})
+		})
+		tap(func() { focusSearch = true; listing(core.Filter{}) }).Style(s.Padding(0), s.MinWidth(dim(19, 40)), touchPad(3, 4)).Label("搜索").Children(func() { icon(6, 19, ink()) })
+		tap(func() { open("/edit") }).Style(s.Background(green()), s.MinHeight(dim(42, 34)), s.MinWidth(34), touchPad(7, 7), s.Padding(7, float32(dim(16, 7))), s.Gap(10)).Label("添加事项").Children(func() {
+			icon(7, 19, bg())
+			if !small {
+				text("添加事项", 14, bg()).Style(s.FontWeight(550))
+			}
+		})
+	})
+}
+func nav(path string) {
+	for i, t := range titles {
+		b := tap(func() {
+			if router.Path() != routes[i] {
+				open(routes[i])
+			}
+		}).Style(s.Padding(10, 16))
+		c := color("#51645e", "#accabd")
+		weight := 500
+		if path == routes[i] {
+			if !narrow() {
+				b.Style(s.Background(wash()))
+			}
+			c = green()
+			weight = 650
+		}
+		if narrow() {
+			b.Style(s.Direction(s.Vertical), s.MinHeight(48), s.HitSlop(0), s.Grow(1), s.Gap(4), s.Padding(0))
+		}
+		b.Children(func() {
+			if narrow() {
+				icon(i+1, 21, c)
+			}
+			text(t, dim(14, 11), c).Style(s.FontWeight(weight))
+		})
+	}
+}

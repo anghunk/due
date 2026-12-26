@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <clipPath id="leaf">
+      <path d="M274 720C159 554 220 335 432 287C571 255 662 248 746 166Q769 144 781 179C856 422 846 666 640 774C516 839 390 813 316 756Z"/>
+    </clipPath>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#D5FFF2"/>
+    </linearGradient>
+    <linearGradient id="ridge" x2="0.35" y2="1">
+      <stop stop-color="#30AC91"/><stop offset="1" stop-color="#064958"/>
+    </linearGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#FFE274"/><stop offset="1" stop-color="#FFAC37"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#leaf)">
+    <path fill="url(#sky)" d="M100 145H900V590H100Z"/>
+    <circle fill="url(#sun)" cx="587" cy="390" r="94"/>
+    <path fill="#93E8C7" d="M162 559Q296 265 467 476T875 519V900H162Z"/>
+    <path fill="url(#ridge)" d="M164 699C457 689 564 393 853 432V894H164Z"/>
+  </g>
+  <path fill="#FFFFFF" d="M204 806C250 640 370 611 487 571C593 535 648 519 715 474C646 557 567 573 462 619C339 673 288 723 257 819C247 852 193 842 204 806Z"/>
+  <path fill="#FFFFFF" d="M186 800Q211 702 311 647Q262 699 244 812C237 852 176 841 186 800Z"/>
+</svg>

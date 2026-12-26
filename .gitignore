@@ -1,0 +1,6 @@
+.mygo/
+dist/
+*.jks
+*.keystore
+*.pem
+.DS_Store

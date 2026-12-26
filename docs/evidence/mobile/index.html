@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Due · 移动端样式验收</title>
+<style>
+*{box-sizing:border-box}body{background:#fffefa;color:#263d34;font:15px/1.6 system-ui,sans-serif;margin:auto;padding:16px;max-width:1250px}nav,header{display:flex;align-items:center;flex-wrap:wrap;gap:9px}header{justify-content:space-between}h1{font-size:22px;margin:0}button,select{color:#14765e;background:#e6f4ee;border:none;border-radius:30px;font:inherit;min-height:46px;padding:8px 14px;cursor:pointer}button[aria-pressed=true]{background:#14765e;color:white}p,footer{color:#5e716a;font-size:14px}main{display:flex;gap:14px;justify-content:center;align-items:start;flex-wrap:wrap;padding:15px 4px;background:#edf2ee;border-radius:20px;margin:12px auto}a{color:#14765e;text-decoration:none;text-align:center;font-weight:600;max-width:32%;flex:1}img{display:block;max-width:100%;width:auto;max-height:min(76vh,800px);margin:10px auto 0;border-radius:12px}footer{margin-bottom:22px}@media(max-width:760px){main{gap:6px}a{min-width:46%;max-width:49%;font-size:13px}body{padding:10px}a:last-child:nth-child(3){display:none}nav{gap:5px}button,select{font-size:13px;padding:6px 11px}}
+</style>
+<header><h1>Due · 移动端样式验收</h1><select aria-label="切换场景"></select></header>
+<p>2026-12-26　Android 15 模拟器 · API 35 · Chrome 窄屏</p>
+<nav><button id="prev" aria-label="上一页">←</button><button id="next" aria-label="下一页">→</button><button id="base">原型对照</button><button id="stress">小屏与大字</button><button id="changes">修复前后</button></nav>
+<main></main><footer></footer>
+<script>
+const $=s=>document.querySelector(s),sel=$('select')
+const names='首页 全部事项 添加事项 事项详情 记录续期 分类 统计 我的 数据与同步 处理冲突 恢复预览 回收站 首次打开 深色首页'.split(' ')
+const fixes=[
+ ['键盘与备注','before-ime','android-ime','320 × 660。键盘弹出后，备注和保存操作完整显示。'],
+ ['长名称','before-long','long-4','320 宽网页。长标题保留全文，山景固定在文字下方。'],
+ ['深色状态栏','before-dark','android-14','系统浅色、应用深色，时间及系统图标切换为浅色。'],
+ ['统计页','before-stats','android-7','360 × 800。固定样本的三条到期事项与实付空态均能看到。'],
+ ['表单与退出', 'android-validation','android-unsaved','空名称定位到原输入框。已有输入时点首页，先确认是否放弃。','名称校验','未保存保护'],
+ ['续期输入','android-calendar','android-renew-ime','日期选择器显示中文。键盘展开时能核对实付归属月份。','日历','金额输入'],
+ ['处理差异','android-10','android-history','同一事项的两个版本，展开完整续期历史后可滚动确认。','简要比较','展开记录'],
+ ['保存反馈','android-feedback','android-saved','恢复确认后页头显示已存本机，另图为保存续期后详情。','本机保存','续期记录']]
+const hints={3:'展开更多信息检查分类、标签、金额和备注。网页使用编辑状态。',6:'测试库中健身房年卡为未分类，原型的分类数量不同。',7:'检查月历、三项到期明细和支出空态。',8:'本机快照数与同步状态来自隔离样本。',9:'原型展示已连接，实测设备未配置 WebDAV，按设计显示连接入口。',10:'使用同一事项的本机和备份差异，未连接真实服务。',11:'实际导入包含五件在用和一件回收事项。',13:'未导入数据的全新安装。',14:'系统浅色、应用深色，核对系统栏与分类图标。'}
+const extra=[1,2,3,4,5,6,7,8,9,12,13]
+let mode='base'
+function add(title,file){
+const a=document.createElement('a'),im=new Image()
+a.href=im.src=file+'.png';a.textContent=title;im.alt=title;a.target='_blank';a.append(im);$('main').append(a)
+}
+function show(){
+$('main').replaceChildren()
+const i=+sel.value
+for(const k of ['base','stress','changes'])$('#'+k).setAttribute('aria-pressed',k===mode)
+let note=hints[i]||'对比导航、文字、留白与底部操作。'
+if(mode==='changes'){const [n,b,a,t,x,y]=fixes[i];add(x||'修复前',b);add(y||'修复后',a);note=t}
+else if(mode==='base'){add('手机原型','ref-'+i);add('Android · 360','android-'+i);if(extra.includes(i))add('Web · 360','regular-'+i);else if(i===14)add('Web · 412','dark-1')}
+else{add('320 · 长文本','long-'+i);add('320 · 放大字号','large-'+i);add('412 · 深色','dark-'+i);note='Chrome 独立样本。放大字号使用应用内 1.16 倍设置。'}
+$('footer').textContent=note+' 点击图片查看原图。'
+}
+function setMode(k){
+let n=sel.value;mode=k;sel.replaceChildren()
+if(k==='changes')fixes.forEach((f,i)=>sel.add(new Option(f[0],i)))
+else names.forEach((v,i)=>{if(k==='base'||extra.includes(i+1))sel.add(new Option((i+1)+' · '+v,i+1))})
+if(k!=='changes'&&[...sel.options].some(o=>o.value===n))sel.value=n
+show()
+}
+for(const k of ['base','stress','changes'])$('#'+k).onclick=()=>setMode(k)
+function move(n){sel.selectedIndex=(sel.selectedIndex+n+sel.length)%sel.length;show()}
+$('#prev').onclick=()=>move(-1);$('#next').onclick=()=>move(1);sel.onchange=show
+document.onkeydown=e=>{if(e.target!==sel&&['ArrowLeft','ArrowRight'].includes(e.key))move(e.key==='ArrowLeft'?-1:1)}
+setMode('base')
+</script>
+</html>

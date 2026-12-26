@@ -1,0 +1,12 @@
+
+  MyGo!!!!! v1.0.0-beta.16  build
+
+  ○ Building for Android
+  ✓ Built for Android  4.4s
+  ▲ Signed with the debug key: set android.keystore for Google Play
+
+  ✓ Built Due 1.0.0 in 4.5s
+
+    dist/android/
+      due-1.0.0.aab     9.0 MB
+      due-1.0.0.apk    18.7 MB

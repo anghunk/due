@@ -1,0 +1,20 @@
+{
+  "name": "到期清单",
+  "slug": "due",
+  "identifier": "app.shanye.due",
+  "version": "1.0.3",
+  "android": {
+    "launcherAlias": "app.shanye.due.LauncherSea",
+    "abis": [
+      "arm64-v8a"
+    ],
+    "minSdk": 26,
+    "permissions": [
+      "REQUEST_INSTALL_PACKAGES"
+    ],
+    "adaptiveIcon": {
+      "foreground": "resources/leaf-foreground.png",
+      "background": "#13B8CA"
+    }
+  }
+}
