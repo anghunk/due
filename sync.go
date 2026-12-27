@@ -8,6 +8,7 @@ import (
 	"due/dav"
 	"errors"
 	"fmt"
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"net/http"
@@ -34,12 +35,12 @@ func updateStatus() {
 	case c == nil:
 	case c.Conflict != nil:
 		v = "需要处理"
+	case running:
+		v = "同步中"
 	case c.Paused:
 		v = "已暂停"
 	case cred.Key == "":
 		v = "待解锁"
-	case running:
-		v = "同步中"
 	case lastError != "" || c.Failure != "":
 		v = "同步失败"
 	case len(state.Pending) > 0 || !online() || c.Success == "":
@@ -71,11 +72,11 @@ func tick() {
 		return
 	}
 	if now.After(poll) || !next.IsZero() && now.After(next) {
-		startSync(false)
+		startSync(syncAuto)
 	}
 }
 func client(c *Connection, k Credentials) dav.Client {
-	return dav.Client{Target: c.Target, User: c.User, Password: k.Password, Key: k.Key}
+	return dav.Client{Target: c.Target, User: c.User, Password: k.Password, Key: k.Key, Debug: mygo.IsDev()}
 }
 func syncFailure(e error) {
 	lastError = e.Error()
@@ -115,16 +116,8 @@ func transfer(cx context.Context, c dav.Client, s State, chosen *core.Data, revi
 			if r.Code != 404 {
 				return out, errors.New("目录已变化，请重新连接")
 			}
-			list, e := c.List(cx, "", "1")
-			if e != nil {
+			if e := c.CheckEmpty(cx); e != nil {
 				return out, e
-			}
-			history, e := c.List(cx, "backups/", "1")
-			if e != nil {
-				return out, e
-			}
-			if len(list) != 1 || list[0] != "backups" || len(history) != 0 {
-				return out, errors.New("目录非空，已停止初始化")
 			}
 			remote = *reviewed
 			r.Tag = "*"
@@ -176,7 +169,7 @@ func transfer(cx context.Context, c dav.Client, s State, chosen *core.Data, revi
 		if e = prepare(p); e != nil {
 			return out, e
 		}
-		check, e := c.Write(cx, p, r.Tag)
+		check, e := c.Write(cx, p, r)
 		if e != nil {
 			var f dav.Failure
 			if errors.As(e, &f) && f.Code == 412 && chosen == nil {
@@ -190,22 +183,43 @@ func transfer(cx context.Context, c dav.Client, s State, chosen *core.Data, revi
 	}
 	return out, errors.New("远端持续变化，请稍后重试")
 }
-func startSync(manual bool) {
+
+type syncReason int
+
+const (
+	syncAuto syncReason = iota
+	syncManual
+	syncPair
+	syncResolve
+)
+
+func startSync(reason syncReason) {
 	c := state.Cloud
-	if c == nil || running || writing {
+	switch {
+	case running:
 		return
-	}
-	if cred.Key == "" {
-		notice.Set("请先解锁")
+	case c == nil:
+		notice.Set("请先在「我的 → 数据与同步」连接 WebDAV")
 		return
-	}
-	if c.Conflict != nil {
-		if manual {
+	case writing:
+		notice.Set("正在保存，请稍后再试")
+		return
+	case cred.Key == "":
+		notice.Set("请先在「我的 → 数据与同步」解锁云库")
+		return
+	case c.Conflict != nil:
+		if reason == syncManual {
 			resolve(c)
 		}
 		return
+	case !online():
+		notice.Set("当前离线，联网后再同步")
+		return
 	}
-	runSync(client(c, cred), nil, nil, false)
+	if reason == syncManual {
+		notice.Set("")
+	}
+	runSync(client(c, cred), nil, nil, reason)
 }
 func resolve(c *Connection) {
 	if cred.Key == "" {
@@ -214,14 +228,15 @@ func resolve(c *Connection) {
 	}
 	review(*c.Conflict, c.Base.Data, func(d core.Data) {
 		if state.Cloud != nil && state.Cloud.Generation == c.Generation && state.Cloud.Conflict != nil && state.Cloud.Conflict.ID == c.Conflict.ID {
-			runSync(client(c, cred), &d, c.Conflict, false)
+			runSync(client(c, cred), &d, c.Conflict, syncResolve)
 		}
 	})
 }
-func runSync(c dav.Client, chosen *core.Data, source *core.Package, pair bool) {
+func runSync(c dav.Client, chosen *core.Data, source *core.Package, reason syncReason) {
 	if running || writing || !foreground {
 		return
 	}
+	pair := reason == syncPair
 	if pair {
 		connecting.Set(true)
 		notice.Set("正在同步…")
@@ -363,6 +378,8 @@ func runSync(c dav.Client, chosen *core.Data, source *core.Package, pair bool) {
 						notice.Set("已连接，首次同步完成")
 					} else if chosen != nil {
 						notice.Set("已核对并保存")
+					} else if reason == syncManual && len(q.Pending) == 0 && foreground && notice.Peek() == "" {
+						showSuccess("同步完成")
 					}
 				}
 			})
@@ -398,22 +415,7 @@ func connectDAV(c dav.Client, unlocked func()) {
 		if e == nil {
 			r, e = c.Read(cx, "state.due")
 			if r.Code == 404 {
-				list, err := c.List(cx, "", "1")
-				history, err2 := c.List(cx, "backups/", "1")
-				switch {
-				case err != nil:
-					e = err
-				case err2 != nil:
-					e = err2
-				case len(history) > 0:
-					e = errors.New("主文件缺失，请先查看云端历史")
-				case len(list) == 1 && list[0] == "backups":
-					e = nil
-				case slices.ContainsFunc(list, func(name string) bool { return strings.HasPrefix(name, "probe-") }):
-					e = errors.New("同步目录中有旧的 probe- 文件。请核对并移出此前的测试文件，或选择新的空目录。")
-				default:
-					e = errors.New("主文件缺失或目录非空，请核对路径或从历史找回")
-				}
+				e = c.CheckEmpty(cx)
 			}
 		}
 		if e == nil && r.Code == 200 && c.Key != "" {
@@ -514,10 +516,10 @@ func pairLibrary(c dav.Client, p core.Package, unlocked func()) {
 		unlocked()
 		redraw()
 		updateStatus()
-		startSync(true)
+		startSync(syncManual)
 		return
 	}
-	submit := func(data core.Data) { runSync(c, &data, &p, true) }
+	submit := func(data core.Data) { runSync(c, &data, &p, syncPair) }
 	if p.Version == 0 {
 		// Keep the new recovery key available before the first conditional
 		// write, including if the browser closes or read-back fails.
@@ -674,7 +676,11 @@ func cloudPage() func() {
 					ask("恢复密钥", detail, "知道了", func() {})
 				})
 			})
-			sub("其他设备连接同一目录后，用恢复密钥解锁即可同步。")
+			if client(c, cred).Jianguoyun() {
+				sub("坚果云 · 保存后请保持前台，等显示「已同步」再换设备编辑。")
+			} else {
+				sub("其他设备连接同一目录后，用恢复密钥解锁即可同步。")
+			}
 			if c.Conflict != nil {
 				m := core.Merger{}
 				m.Merge(c.Base.Data, state.Data, c.Conflict.Data)
@@ -686,7 +692,7 @@ func cloudPage() func() {
 			if c.Conflict != nil {
 				call("查看差异", func() { resolve(c) })
 			} else {
-				call("立即同步", func() { startSync(true) })
+				call("立即同步", func() { startSync(syncManual) })
 			}
 		})
 		ui.Dynamic(func() {
@@ -751,7 +757,7 @@ func connectionForm(base, dir, user, password, key *value, advanced *ui.Signal[b
 			notice.Set("请填写用户名与应用密码")
 			return
 		}
-		fn(dav.Client{Target: target, User: user.Peek(), Password: password.Peek(), Key: strings.TrimSpace(key.Peek())})
+		fn(dav.Client{Target: target, User: user.Peek(), Password: password.Peek(), Key: strings.TrimSpace(key.Peek()), Debug: mygo.IsDev()})
 	}
 	ui.Text(func() string {
 		return "同步文件夹：" + targetDir() + "（不存在时自动创建）"
@@ -782,7 +788,12 @@ func connectionForm(base, dir, user, password, key *value, advanced *ui.Signal[b
 				sub("同步位置：" + target)
 			}
 		})
-		sub("连接时会自动创建所需目录，写入并清理临时文件以检查同步是否安全。")
+		ui.Text(func() string {
+			if (dav.Client{Target: strings.TrimSpace(base.Get())}).Jianguoyun() {
+				return "坚果云兼容模式 · 自动建目录，首次通过临时文件建库。请等同步完成再切换设备。"
+			}
+			return "连接时会自动创建所需目录，写入并清理临时文件以检查同步是否安全。"
+		}).Style(s.TextColor(muted()), s.FontSize(14))
 		passwordField("恢复密钥（已有云库或读取历史时使用）", key)
 		sub("仅备份一次会保存独立文件，不会开启同步。")
 		flow(func() {

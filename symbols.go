@@ -6,6 +6,7 @@ import "github.com/egoist/mygo/ui"
 
 // Original line icons from docs/Due-screens.html. See resources/NOTICE.txt.
 var symbols = map[string]*ui.SVG{
+	"Pencil":              ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15.5 16.5 3a2.12 2.12 0 0 1 3 0L21 4.5a2.12 2.12 0 0 1 0 3L8.5 20 3 21l1-5.5ZM14 5.5l4.5 4.5"/></svg>`)),
 	"ArchiveRestore":      ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13v8"/><path d="M20 8v11a2 2 0 0 1-2 2h-2"/><path d="M4 8v11a2 2 0 0 0 2 2h2"/><path d="m9 16 3-3 3 3"/><rect x="2" y="3" width="20" height="5" rx="1"/></svg>`)),
 	"ArrowDownWideNarrow": ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="M11 4h10"/><path d="M11 8h7"/><path d="M11 12h4"/></svg>`)),
 	"ArrowLeft":           ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>`)),

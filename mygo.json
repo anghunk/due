@@ -2,7 +2,7 @@
   "name": "到期清单",
   "slug": "due",
   "identifier": "app.shanye.due",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "android": {
     "launcherAlias": "app.shanye.due.LauncherSea",
     "abis": [

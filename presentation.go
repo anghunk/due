@@ -18,6 +18,10 @@ func dim(web, mobile int) int {
 func symbol(k string, n int, c s.Color) {
 	ui.Icon(symbols[k]).Style(s.Width(n), s.Height(n), s.TextColor(c))
 }
+// Wide layouts have no bottom tabs, so provide a way back to home.
+func tabHeading(name string, action func()) {
+	ui.DynamicOn(narrow, func(small bool) { heading(name, !small, action) })
+}
 func heading(name string, secondary bool, action func()) {
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(dim(14, 9)), s.MinHeight(38), s.MarginTop(4), s.MarginBottom(dim(9, 1))).Children(func() {
 		if secondary {

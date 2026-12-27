@@ -161,15 +161,27 @@ func root() {
 				spacer()
 				return
 			}
-			ui.Show(func() bool { return notice.Get() != "" && notice.Get() != "已保存在本机" }, func() {
+			// Keep home feedback clear of the floating header.
+			floatingNotice := func() bool {
+				return notice.Get() != "" && (successNotice() || currentPage() == "")
+			}
+			ui.Show(func() bool { return notice.Get() != "" && !floatingNotice() }, func() {
 				tap(func() { notice.Set("") }).Style(s.MaxWidth(s.Fill)).Children(func() { ui.Text(notice).Style(s.TextColor(green()), s.FontSize(14)) })
 			})
 			router.View(page).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 			floatingNavigation()
-			ui.Show(func() bool { return notice.Get() == "已保存在本机" }, func() {
-				tap(func() { notice.Set("") }).Style(s.Position(s.Absolute), s.Bottom(dim(22, 96)), s.AlignSelf(s.Center), s.Background(wash()), s.Padding(8, 18), s.Gap(8)).Children(func() {
-					symbol("CircleCheck", 18, green())
-					text("已保存在本机", 14, green())
+			ui.Show(floatingNotice, func() {
+				ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(dim(22, 96)), s.Justify(s.Center)).Children(func() {
+					tap(func() { notice.Set("") }).Style(s.MaxWidth(s.Percent(92)), s.Background(wash()), s.Padding(8, 18), s.Gap(8)).Children(func() {
+						ui.DynamicOn(successNotice, func(ok bool) {
+							if ok {
+								symbol("CircleCheck", 18, green())
+							} else {
+								symbol("Info", 18, green())
+							}
+						})
+						ui.Text(notice).Style(s.MinWidth(0), s.FontSize(14), s.TextColor(green()))
+					})
 				})
 			})
 
@@ -196,8 +208,7 @@ func page(r *ui.Route) {
 		focusSearch = false
 	}
 	primary := name == "" || name == "groups" || name == "stats" || name == "me"
-	// These sibling tabs include the same header and navigation. PageAuto
-	// would slide the entire frame from home and fade it between peers.
+	// Switch tabs without sliding the entire frame.
 	if primary {
 		r.Transition(ui.PageNone)
 	}
@@ -239,8 +250,10 @@ func page(r *ui.Route) {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center)).Children(func() {
 		ui.DynamicOn(func() [3]bool {
 			return [3]bool{narrow(), ctx.Theme().Dark, ctx.Size().Get().Width < 300}
-		}, func(_ [3]bool) {
-			if (name == "appearance" || name == "edit") && narrow() {
+		}, func(mode [3]bool) {
+			if name == "item" {
+				detailHeader(id, width, mode[2])
+			} else if (name == "appearance" || name == "edit") && narrow() {
 				ui.Row().Style(s.Width(s.Fill), s.Padding(0, 8), s.MinHeight(54), s.Align(s.Center)).Children(func() {
 					tap(back).Label("返回").Style(s.Width(44), s.Padding(0)).Children(func() { symbol("ChevronLeft", 23, ink()) })
 					spacer()
@@ -255,8 +268,8 @@ func page(r *ui.Route) {
 					spacer()
 					ui.Box().Style(s.Width(44))
 				})
-			} else if narrow() {
-				header()
+			} else if name == "" && mode[0] {
+				homeHeader()
 			}
 		})
 		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center)).Children(func() {
@@ -266,18 +279,23 @@ func page(r *ui.Route) {
 			}
 			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(width), s.Dynamic(func() s.Attr {
 				if !narrow() {
-					return s.Padding(98, 18, 40)
+					switch name {
+					case "":
+						return s.Padding(98, 18, 40)
+					case "item":
+						return s.Padding(4, 18, 40)
+					default:
+						return s.Padding(18, 18, 40)
+					}
 				}
 				if name == "edit" || name == "appearance" {
 					return s.Padding(4, 18, 40)
 				}
-				return s.Padding(4, 18, 104)
-			}), s.Dynamic(func() s.Attr {
-				if name == "stats" && narrow() {
-					return s.Gap(5)
+				if name == "" || name == "item" {
+					return s.Padding(4, 18, 104)
 				}
-				return s.Gap(gap)
-			})).Children(func() {
+				return s.Padding(10, 18, 104)
+			}), s.Gap(gap)).Children(func() {
 				if name == "edit" || name == "renew" || name == "cloud" || name == "stats" || name == "list" || name == "trash" || name == "groups" || name == "restore" {
 					body()
 				} else {
@@ -319,13 +337,18 @@ func currentPage() string {
 func floatingNavigation() {
 	ui.DynamicOn(func() [3]bool {
 		name := currentPage()
-		return [3]bool{narrow(), ctx.Theme().Dark, narrow() && (name == "edit" || name == "appearance")}
+		small := narrow()
+		hidden := name != ""
+		if small {
+			hidden = name == "edit" || name == "appearance"
+		}
+		return [3]bool{small, ctx.Theme().Dark, hidden}
 	}, func(mode [3]bool) {
 		if mode[2] {
 			return
 		}
 		if !mode[0] {
-			header()
+			homeHeader()
 			return
 		}
 		glassBar(420, 16).Style(s.Bottom(16), s.Padding(5), s.Radius(33)).Children(nav)
@@ -339,7 +362,7 @@ func glassBar(maxWidth, margin float32) ui.Element {
 		Material(glass.Glass{Interactive: true})
 }
 
-func header() {
+func homeHeader() {
 	small := narrow()
 	compact := ctx.Size().Get().Width < 300
 	gap := dim(22, 11)
@@ -378,7 +401,7 @@ func header() {
 			case "需要处理", "同步失败":
 				key, tint = "CloudAlert", red()
 			}
-			tap(func() { open("/cloud") }).Label("数据与同步，"+value).Style(s.Padding(0), s.MinWidth(dim(24, 40)), touchPad(3, 4)).Children(func() {
+			tap(func() { startSync(syncManual) }).Label("立即同步，"+value).Style(s.Padding(0), s.MinWidth(dim(24, 40)), touchPad(3, 4)).Children(func() {
 				symbol(key, dim(23, 21), tint)
 			})
 		})
@@ -395,6 +418,10 @@ func nav() {
 	small := narrow()
 	height := dim(42, 54)
 	selected := func() string { return section(currentPage()) }
+	var iconScale *ui.Animated
+	if small {
+		iconScale = ui.NewAnimated(1, ui.Snappy)
+	}
 	ui.Row().Style(s.Width(s.Fill), s.Height(height)).Children(func() {
 		ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Height(height), s.Width(s.Percent(25)), s.Radius(height/2),
 			s.Background(color("#E9E9EB", "#48484A")),
@@ -409,12 +436,21 @@ func nav() {
 		for i, t := range titles {
 			b := tap(func() {
 				if router.Path() != routes[i] {
+					previous := selected()
 					open(routes[i])
+					if small && selected() != previous {
+						iconScale.Play([]ui.Keyframe{
+							{Value: 1},
+							{At: 95 * time.Millisecond, Value: 1.16, Ease: ui.EaseOut},
+							{At: 250 * time.Millisecond, Value: 1, Ease: ui.EaseInOut},
+						})
+					}
 				}
-			}).Label(t).Style(s.Width(s.Percent(25)), s.Height(height), s.HitSlop(0), s.Padding(0), s.Gap(2),
-				s.Pressed(s.Scale(.94)), ui.Animate(&ui.Transition{Animation: ui.Snappy}))
+			}).Label(t).Style(s.Width(s.Percent(25)), s.Height(height), s.HitSlop(0), s.Padding(0), s.Gap(2))
 			if small {
 				b.Style(s.Direction(s.Vertical))
+			} else {
+				b.Style(s.Pressed(s.Scale(.94)), ui.Animate(&ui.Transition{Animation: ui.Snappy}))
 			}
 			b.Children(func() {
 				ui.DynamicOn(func() bool { return selected() == routes[i] }, func(active bool) {
@@ -427,7 +463,10 @@ func nav() {
 						if active {
 							glyph = tabIcons[i].filled
 						}
-						ui.Icon(glyph).Style(s.Width(23), s.Height(23), s.TextColor(c))
+						icon := ui.Icon(glyph).Style(s.Width(23), s.Height(23), s.TextColor(c))
+						if active {
+							icon.Style(ui.LivePose(ui.AnimatedPose{Scale: iconScale}))
+						}
 					}
 					text(t, dim(15, 11), c).Style(s.FontWeight(weight))
 				})

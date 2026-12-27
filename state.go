@@ -299,15 +299,20 @@ func prepareCache() {
 	}()
 }
 
-var savedMessageID uint64
+var successMessageID uint64
 
-func showSaved() {
-	savedMessageID++
-	id := savedMessageID
-	notice.Set("已保存在本机")
+func successNotice() bool {
+	m := notice.Get()
+	return m == "已保存在本机" || m == "同步完成"
+}
+func showSaved() { showSuccess("已保存在本机") }
+func showSuccess(message string) {
+	successMessageID++
+	id := successMessageID
+	notice.Set(message)
 	time.AfterFunc(2300*time.Millisecond, func() {
 		ctx.Post(func() {
-			if savedMessageID == id && notice.Peek() == "已保存在本机" {
+			if successMessageID == id && notice.Peek() == message {
 				notice.Set("")
 			}
 		})

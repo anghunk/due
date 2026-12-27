@@ -149,7 +149,7 @@ func labelForm(tags bool, id string, done func(string)) {
 func groupsPage() func() {
 	return func() {
 		tags := ui.NewSignal(false)
-		heading("分类", false, func() {
+		tabHeading("分类", func() {
 			ui.Dynamic(func() {
 				soft(map[bool]string{true: "＋ 新建标签", false: "＋ 新建分类"}[tags.Get()], func() { labelForm(tags.Peek(), "", nil) })
 			})

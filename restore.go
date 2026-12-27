@@ -50,7 +50,10 @@ func restorePage() func() {
 	p := pending
 	pending = nil
 	if p == nil {
-		return func() { sub("预览已关闭，请重新选择来源") }
+		return func() {
+			heading("恢复预览", true, nil)
+			sub("预览已关闭，请重新选择来源")
+		}
 	}
 	return func() {
 		later := func() {

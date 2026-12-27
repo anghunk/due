@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"path"
@@ -18,7 +19,10 @@ import (
 	"time"
 )
 
-type Client struct{ Target, User, Password, Key string }
+type Client struct {
+	Target, User, Password, Key string
+	Debug                       bool
+}
 type Reply struct {
 	Code             int
 	Body, Tag, Retry string
@@ -86,15 +90,33 @@ func (c Client) Do(ctx context.Context, method, name, body, condition string) (R
 		if body != "" {
 			req.Header.Set("Content-Type", "application/xml; charset=utf-8")
 		}
+	} else if method == "MOVE" {
+		// Only promote our own newly staged encrypted file within this directory.
+		if !c.Jianguoyun() || !stageName.MatchString(name) || condition != "state.due" {
+			return r, ErrLimited
+		}
+		req.Header.Set("Destination", c.Target+condition)
+		req.Header.Set("Overwrite", "F")
 	} else if condition == "*" {
+		if c.Jianguoyun() && name == "state.due" {
+			return r, ErrLimited
+		}
 		req.Header.Set("If-None-Match", "*")
-	} else if strong.MatchString(condition) {
+	} else if c.validTag(condition) {
 		req.Header.Set("If-Match", condition)
 	} else if method == "PUT" || method == "DELETE" {
 		return r, ErrLimited
 	}
 	h := http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, e := h.Do(req)
+	if c.Debug {
+		// Never log URLs, headers, bodies, credentials or raw network errors.
+		code := 0
+		if res != nil {
+			code = res.StatusCode
+		}
+		log.Printf("WebDAV %s main=%t HTTP=%d", method, name == "state.due", code)
+	}
 	if e != nil {
 		if runtime.GOOS == "js" {
 			return r, errors.New("无法连接，请检查网络、证书和跨域设置")
@@ -203,7 +225,7 @@ func (c Client) Read(ctx context.Context, name string) (Reply, error) {
 	if e = r.Expect(200); e != nil {
 		return r, e
 	}
-	if strong.MatchString(r.Tag) {
+	if c.validTag(r.Tag) {
 		return r, nil
 	}
 	if r.Tag != "" {
@@ -278,7 +300,7 @@ func (c Client) propertyTag(ctx context.Context, name string) (string, error) {
 			continue
 		}
 		for _, v := range ps.Prop.Tags {
-			if tag != "" || !strong.MatchString(v) {
+			if tag != "" || !c.validTag(v) {
 				return "", bad
 			}
 			tag = v
@@ -313,6 +335,11 @@ func (c Client) Probe(ctx context.Context) (err error) {
 		if e := c.Ensure(ctx, dir); e != nil {
 			return e
 		}
+	}
+	// Jianguoyun ignores If-None-Match on PUT. Its initial publish uses
+	// MOVE with Overwrite: F instead, and checks the stored bytes.
+	if c.Jianguoyun() {
+		return nil
 	}
 	n := "probe-" + core.ID()
 	a, b := core.ID(), core.ID()
@@ -442,6 +469,9 @@ func (c Client) Backup(ctx context.Context, r Reply, p core.Package) error {
 		}
 	}
 	name := "backups/" + today + "-" + p.ID + ".due"
+	if c.Jianguoyun() && slices.Contains(list, strings.TrimPrefix(name, "backups/")) {
+		return errors.New("同名历史备份未通过核验，已停止写入")
+	}
 	put, e := c.Do(ctx, "PUT", name, r.Body, "*")
 	if e != nil {
 		return e
@@ -471,12 +501,17 @@ func (c Client) Backup(ctx context.Context, r Reply, p core.Package) error {
 	}
 	return nil
 }
-func (c Client) Write(ctx context.Context, p core.Package, match string) (Reply, error) {
+func (c Client) Write(ctx context.Context, p core.Package, previous Reply) (Reply, error) {
 	raw, e := core.Crypt(core.JSON(p), c.Key, true)
 	if e != nil {
 		return Reply{}, e
 	}
-	r, e := c.Do(ctx, "PUT", "state.due", raw, match)
+	var r Reply
+	if c.Jianguoyun() {
+		r, e = c.publishJianguoyun(ctx, raw, previous)
+	} else {
+		r, e = c.Do(ctx, "PUT", "state.due", raw, previous.Tag)
+	}
 	if e == nil && r.Code == 412 {
 		return r, Failure{412, ""}
 	}

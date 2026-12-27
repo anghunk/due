@@ -156,73 +156,28 @@ func guardItem(id string, old core.Item) bool {
 }
 func itemName(n, categoryID *value, draft *ui.Signal[*core.ItemIcon]) ui.Element {
 	var input ui.Element
-	grad, alpha := morning, float32(1)
-	if ctx.Theme().Dark {
-		grad, alpha = dusk, .68
-	}
-	ui.Column().OnClick(func() {
-		if !modal.Peek() && !input.Focused() {
-			input.Focus()
-		}
-	}).Style(s.Width(s.Fill), s.Radius(22), s.Overflow(s.Clip), ui.GradientFill(grad), s.MarginBottom(9)).Children(func() {
-		ui.Image(icons[8]).Fit(ui.FillBox).Style(s.Position(s.Absolute), s.Right(0), s.Bottom(0), s.Width(s.Percent(float32(dim(47, 68)))), s.Height(dim(60, 48)), s.Opacity(alpha))
-		ui.Column().Style(s.Width(s.Fill), s.Padding(18, 19, 42), s.Gap(5)).Children(func() {
-			row(func() {
-				text("事项名称", 14, green()).Style(s.FontWeight(550))
-				spacer()
-				ui.Text(func() string {
-					count := utf8.RuneCountInString(n.Get())
-					if count == 0 {
-						return ""
-					}
-					return fmt.Sprintf("%d / 80", count)
-				}).Style(s.FontSize(12), s.TextColor(muted()))
-			})
-			row(func() {
-				tap(func() {
-					k := categoryID.Peek()
-					pickItemIcon(draft, category(core.Item{Category: &k}))
-				}).Label("选择事项图标").Style(s.Width(46), s.Height(46), s.Padding(0), s.Radius(14), s.Background(color("#ffffff", "#1c2824"))).Children(func() {
-					ui.Dynamic(func() {
-						rev.Get()
-						k := categoryID.Get()
-						badgeSize(category(core.Item{Category: &k, Icon: draft.Get()}), 36)
-					})
-					ui.Box().Style(s.Position(s.Absolute), s.Bottom(-3), s.Right(-3), s.Width(17), s.Height(17), s.Radius(9), s.Background(green()), s.Align(s.Center), s.Justify(s.Center)).Children(func() { symbol("ChevronDown", 13, bg()) })
-				})
-				input = ui.TextInput(n).Placeholder("例如视频会员").Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Height(42), s.Padding(0), s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(dim(25, 21)), s.FontWeight(600), s.TextColor(ink()), s.PlaceholderColor(color("#6a9183", "#a5cabb")))
+	row(func() {
+		listArt("FileCheck")
+		text("事项名称", 16, ink()).Style(s.FontWeight(600))
+	})
+	row(func() {
+		input = ui.TextInput(n).Placeholder("请输入事项名称").Label("事项名称").Style(
+			inputLook(), s.Width(0), s.Grow(1), s.MinWidth(0), s.FontSize(16),
+			s.PlaceholderColor(muted()), s.Focused(s.BorderColor(green())),
+		)
+		tap(func() {
+			k := categoryID.Peek()
+			pickItemIcon(draft, category(core.Item{Category: &k}))
+		}).Label("选择事项图标").Style(inputLook(), s.Width(dim(52, 45)), s.Padding(0), s.NoShrink(true)).Children(func() {
+			ui.Dynamic(func() {
+				rev.Get()
+				k := categoryID.Get()
+				badgeSize(category(core.Item{Category: &k, Icon: draft.Get()}), dim(34, 30))
 			})
 		})
 	})
 	keepVisible(input)
 	return input
-}
-
-func dateShortcuts(d *value) {
-	ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		for _, choice := range []struct {
-			title  string
-			offset int
-		}{{"今天", 0}, {"明天", 1}, {"7 天后", 7}, {"30 天后", 30}} {
-			date := func() string {
-				t, _ := time.Parse(time.DateOnly, day)
-				return t.AddDate(0, 0, choice.offset).Format(time.DateOnly)
-			}
-			tap(func() { ctx.Blur(); d.Set(date()) }).Style(s.Grow(1), s.Width(0), s.MinWidth(0), s.Padding(5, 1), s.MinHeight(36), s.Radius(12), s.Dynamic(func() s.Attr {
-				if d.Get() == date() {
-					return s.Background(green())
-				}
-				return s.Background(color("#edf4ef", "#243c32"))
-			})).Children(func() {
-				text(choice.title, 13, green()).Style(s.FontWeight(550), s.Dynamic(func() s.Attr {
-					if d.Get() == date() {
-						return s.TextColor(bg())
-					}
-					return s.TextColor(green())
-				}))
-			})
-		}
-	})
 }
 
 func editor(id string, bindSave func(func())) func() {
@@ -289,7 +244,6 @@ func editor(id string, bindSave func(func())) func() {
 			})
 			date = dateField("", d)
 			inlineError(issue, d)
-			dateShortcuts(d)
 			tap(func() { ctx.Blur(); more.Set(!more.Peek()) }).Style(s.Width(s.Fill), s.Radius(0), s.Justify(s.Start), s.Gap(9), s.MinHeight(58), s.Padding(12, 0), s.MarginTop(7), s.BorderWidth(1, 0, 0), s.BorderColor(line())).Children(func() {
 				listArt("Tag")
 				text("更多信息", 16, ink()).Style(s.FontWeight(600), s.NoShrink(true))
@@ -523,6 +477,34 @@ func renewForm(id, event string) func() {
 		})
 	}
 }
+func detailHeader(id string, width float32, compact bool) {
+	side := s.Of(s.Width(0), s.Grow(1), s.MinWidth(0), s.Align(s.Center))
+	ui.Row().Style(s.Width(s.Fill), s.MaxWidth(width), s.MinHeight(dim(72, 58)), s.Padding(0, 18), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(side, s.Justify(s.Start)).Children(func() {
+			tap(back).Label("返回").Style(s.Width(44), s.Padding(0), s.MarginLeft(-10)).Children(func() {
+				symbol("ChevronLeft", 23, ink())
+			})
+		})
+		text("事项详情", dim(21, 18), ink()).Style(s.FontWeight(650))
+		ui.Row().Style(side, s.Justify(s.End)).Children(func() {
+			ui.Show(func() bool {
+				rev.Get()
+				x, ok := state.Data.Items[id]
+				return ok && x.Deleted == nil
+			}, func() {
+				tap(func() { open("/edit/" + id) }).Label("编辑事项").Style(
+					s.Background(green()), s.MinHeight(36), s.Padding(7, 14), s.Gap(5), touchPad(6, 3),
+				).Children(func() {
+					if !compact {
+						symbol("Pencil", 16, bg())
+					}
+					text("编辑", 15, bg()).Style(s.FontWeight(600))
+				})
+			})
+		})
+	})
+}
+
 func detail(id string) {
 	x, ok := state.Data.Items[id]
 	if !ok || x.Deleted != nil {
@@ -531,7 +513,6 @@ func detail(id string) {
 	}
 	v := state.Data.View(day, "", core.Filter{})
 	edit := func() { open("/edit/" + id) }
-	heading("事项详情", true, func() { soft("编辑", edit) })
 	landscapeWithIcon(category(x), x.Name, core.Left(v.Days[id]), func() {
 		k := "-"
 		if x.Category != nil {
@@ -583,14 +564,14 @@ func detail(id string) {
 			})
 		})
 	}
-	call("续期", func() { open("/renew/" + id) })
-	ui.Box().Style(s.Width(170), s.Align(s.Center), s.Dynamic(func() s.Attr {
-		if narrow() {
-			return s.AlignSelf(s.Center)
-		}
-		return s.AlignSelf(s.Start)
-	})).Children(func() {
-		danger("移入回收站", func() {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
+		action := s.Of(s.MinHeight(36), s.Padding(4, 10), s.Gap(5), touchPad(6, 3))
+		tap(func() { open("/renew/" + id) }).Label("续期").Style(action).Children(func() {
+			symbol("RefreshCw", 15, green())
+			text("续期", 14, green()).Style(s.FontWeight(550))
+		})
+		ui.Box().Style(s.Width(1), s.Height(14), s.Background(line()))
+		tap(func() {
 			ask("移入回收站", fmt.Sprintf("%s 和 %d 笔续期将从统计移除，30 天内可恢复。", x.Name, len(a)), "确认移入", func() {
 				if guardItem(id, x) {
 					mutate(func(d core.Data) {
@@ -602,6 +583,9 @@ func detail(id string) {
 					}, false, finish)
 				}
 			})
+		}).Label("移入回收站").Style(action).Children(func() {
+			symbol("Trash2", 15, muted())
+			text("移入回收站", 14, muted())
 		})
 	})
 }

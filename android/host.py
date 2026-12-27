@@ -1,6 +1,14 @@
 """Patch the pinned host at compile time, leaving the Go cache intact."""
 import sys,pathlib
-root,out=map(pathlib.Path,sys.argv[1:])
+root,out=map(pathlib.Path,sys.argv[1:3])
+dev = sys.argv[3:] == ['--dev']
+if dev:
+    import shutil, subprocess, tempfile
+    out.mkdir(exist_ok=True)
+    cli = out.resolve() / 'due-mygo.exe'
+    temp = tempfile.TemporaryDirectory(prefix='due-host-')
+    out = pathlib.Path(temp.name)
+    shutil.copytree(root, out/'host', copy_function=shutil.copyfile)
 src=root/'cmd/mygo/android.go'
 text=src.read_text().replace(', "android.permission.POST_NOTIFICATIONS"','').replace('android:label="${mygoAppName}"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/extraction_rules" android:label="${mygoAppName}"')
 text=text.replace('<manifest xmlns:android=', '<manifest xmlns:tools="http://schemas.android.com/tools" xmlns:android=')
@@ -54,6 +62,12 @@ text = text.replace('android:targetActivity="dev.mygo.MyGoActivity"',
 assert '@color/ic_launcher_background' in text
 text = text.replace('@color/ic_launcher_background', '@drawable/due_gradient')
 assert 'xmlns:tools' in text and 'allowBackup' in text
+if dev:
+    # MyGo adds .dev to the application ID. DueIcons derives aliases from it.
+    text = text.replace('app.shanye.due.Launcher', 'app.shanye.due.dev.Launcher')
+    text = text.replace('alias := c.Android.LauncherAlias', 'alias := c.Identifier + ".LauncherSea"')
+    # Do not erase unrelated phone logs when reloading the development app.
+    text = text.replace('adb(s.device.id, "logcat", "-c").Run()', '')
 (out/'android.go').write_text(text)
 
 # Keep the installer private to the host. No intent filter accepts this command.
@@ -70,3 +84,14 @@ host.write_text(source.replace(marker, marker + '''
             r.ok = DueInstaller.launch(activity, c.url.removePrefix("due-install:"))
             return r
         }'''))
+
+if dev:
+    for name in ('DueInstaller.kt', 'DueIcons.kt'):
+        shutil.copyfile(pathlib.Path('android')/name, host.parent/name)
+    (res/'xml').mkdir(exist_ok=True)
+    shutil.copyfile('android/due_gradient.xml', res/'drawable/due_gradient.xml')
+    shutil.copyfile('android/extraction_rules.xml', res/'xml/extraction_rules.xml')
+    shutil.copyfile(out/'android.go', out/'host/cmd/mygo/android.go')
+    subprocess.run(['go', 'build', '-trimpath', '-o', str(cli), './cmd/mygo'],
+                   cwd=out/'host', check=True)
+    temp.cleanup()

@@ -14,7 +14,7 @@ import (
 )
 
 func settings() {
-	heading("我的", false, nil)
+	tabHeading("我的", nil)
 	ui.Dynamic(func() {
 		desc := "用 WebDAV 同步多台设备"
 		if c := state.Cloud; c != nil {
