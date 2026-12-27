@@ -119,9 +119,9 @@ func calendarHeader(start time.Time, move func(string)) {
 		ui.Image(icons[8]).Fit(ui.FillBox).Style(s.Position(s.Absolute), s.Right(0), s.Bottom(0), s.Width(s.Percent(55)), s.Height(dim(54, 42)), s.Opacity(.55))
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Padding(dim(11, 7), float32(dim(20, 14)))).Children(func() {
 			tap(func() {
-				openPicker(func() {
-					pickerHeader("选择月份", "本月", func() { move(day[:7]); closePicker() })
-					pickerBody(0, func() { monthBrowser(start, nil, move) })
+				openSheet(func() {
+					sheetHeader("选择月份", "本月", func() { move(day[:7]); closeSheet() })
+					sheetBody(0, func() { monthBrowser(start, nil, move) })
 				})
 			}).Style(s.Padding(0), s.MinHeight(38), touchPad(5, 7)).Children(func() {
 				text(start.Format("2006 年 1 月"), dim(21, 18), color("#205544", "#e6f3ea")).Style(s.FontWeight(650))

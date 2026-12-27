@@ -80,10 +80,26 @@ func matches(tags bool, id string) core.Filter {
 }
 func labelForm(tags bool, id string, done func(string)) {
 	old := group(tags, state.Data)[id]
-	dialog = func() {
+	openFormSheet(func() {
 		n := val(old.Name)
 		i, c := ui.NewSignal(old.Icon), ui.NewSignal(old.Color)
-		title(map[bool]string{true: "标签", false: "分类"}[tags])
+		row(func() {
+			title(map[bool]string{true: "标签", false: "分类"}[tags])
+			spacer()
+			if id != "" {
+				danger("移除", func() {
+					n := len(state.Data.View(day, "", matches(tags, id)).List)
+					closeSheet()
+					ctx.Post(func() {
+						askDestructive("移除 "+old.Name, fmt.Sprintf("解除 %d 件当前事项及回收站中的关联，保留事项和历史。", n), "确认移除", func() {
+							if group(tags, state.Data)[id] == old {
+								mutate(func(d core.Data) { d.Remove(map[bool]string{true: "tags", false: "categories"}[tags], id) }, true, nil)
+							}
+						})
+					})
+				})
+			}
+		})
 		field("名称 · 最多 20 个字符", n)
 		if !tags {
 			ui.Dynamic(func() { badge(core.Label{Icon: i.Get(), Color: c.Get()}) })
@@ -105,46 +121,30 @@ func labelForm(tags bool, id string, done func(string)) {
 		}
 		msg := val("")
 		ui.Text(msg).Style(s.TextColor(red()))
-		flow(func() {
-			link("取消", func() { modal.Set(false) })
-			btn("保存", func() {
-				if group(tags, state.Data)[id] != old {
-					msg.Set("名称已变化，请重开")
-					return
-				}
-				d := core.Clone(state.Data)
-				k := id
-				if k == "" {
-					k = core.ID()
-				}
-				group(tags, d)[k] = core.Label{Name: strings.TrimSpace(n.Peek()), Icon: i.Peek(), Color: c.Peek()}
-				if e := d.Check(); e != nil {
-					msg.Set(e.Error())
-					return
-				}
-				change(d, false, func() {
-					modal.Set(false)
-					if done != nil {
-						done(k)
-					}
-				})
-			})
-			if id != "" {
-				danger("移除", func() {
-					n := len(state.Data.View(day, "", matches(tags, id)).List)
-					modal.Set(false)
-					ctx.Post(func() {
-						ask("移除 "+old.Name, fmt.Sprintf("解除 %d 件当前事项及回收站中的关联，保留事项和历史。", n), "确认移除", func() {
-							if group(tags, state.Data)[id] == old {
-								mutate(func(d core.Data) { d.Remove(map[bool]string{true: "tags", false: "categories"}[tags], id) }, true, nil)
-							}
-						})
-					})
-				})
+		sheetActions("保存", false, func() {
+			if group(tags, state.Data)[id] != old {
+				msg.Set("名称已变化，请重开")
+				return
 			}
+			d := core.Clone(state.Data)
+			k := id
+			if k == "" {
+				k = core.ID()
+			}
+			group(tags, d)[k] = core.Label{Name: strings.TrimSpace(n.Peek()), Icon: i.Peek(), Color: c.Peek()}
+			if e := d.Check(); e != nil {
+				msg.Set(e.Error())
+				return
+			}
+			change(d, false, func() {
+				closeSheet()
+				if done != nil {
+					done(k)
+				}
+			})
 		})
-	}
-	modal.Set(true)
+
+	})
 }
 func groupsPage() func() {
 	return func() {
@@ -355,7 +355,7 @@ func purge(ids []string) {
 	for _, id := range ids {
 		n += len(state.Data.Items[id].Active())
 	}
-	ask("彻底删除？", fmt.Sprintf("%d 件事项、%d 笔续期将无法恢复到统计，删除标记会同步到其他设备。旧备份仍可能含有正文。", len(ids), n), "彻底删除", func() {
+	askDestructive("彻底删除？", fmt.Sprintf("%d 件事项、%d 笔续期将无法恢复到统计，删除标记会同步到其他设备。旧备份仍可能含有正文。", len(ids), n), "彻底删除", func() {
 		if r != state.Rev {
 			notice.Set("数据已变化，请重新核对")
 			return

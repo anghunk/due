@@ -13,58 +13,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var pickerOpen = ui.NewSignal(false)
-var pickerContent func()
-
-func openPicker(content func()) {
-	ctx.Blur()
-	pickerContent = content
-	pickerOpen.Set(true)
-}
-
-func closePicker() { pickerOpen.Set(false) }
-
-func pickerLayer() {
-	ui.DialogBase(pickerOpen, func(back, panel ui.Element) {
-		back.Style(s.Background(s.RGBA(10, 14, 20, .38)), s.Dynamic(func() s.Attr {
-			if narrow() {
-				return s.Justify(s.End)
-			}
-			return s.Justify(s.Center)
-		}))
-		panel.Style(s.Width(s.Fill), s.MaxWidth(460), s.Background(bg()), s.Padding(12, 16, 18), s.Gap(10),
-			s.Dynamic(func() s.Attr {
-				if narrow() {
-					return s.Radius(26, 26, 0, 0)
-				}
-				return s.Radius(24)
-			}), s.Enter(s.Y(24), s.Opacity(0)), ui.Animate(&ui.Transition{Animation: ui.Snappy}))
-		pickerContent()
-	})
-}
-
-func pickerHeader(label, action string, accept func()) {
-	row(func() {
-		tap(closePicker).Style(s.Width(56), s.MinHeight(44), s.Padding(0)).Children(func() { text("取消", 16, muted()) })
-		spacer()
-		text(label, 18, ink()).Style(s.FontWeight(650))
-		spacer()
-		if accept == nil {
-			ui.Box().Style(s.Width(56))
-			return
-		}
-		tap(accept).Style(s.Width(56), s.MinHeight(44), s.Padding(0)).Children(func() { text(action, 16, green()).Style(s.FontWeight(650)) })
-	})
-}
-
-func pickerBody(reserve float32, fn func()) {
-	ui.ScrollView().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr {
-		safe := ctx.SafeArea().Get()
-		h := ctx.Size().Get().Height - safe.Top - safe.Bottom
-		return s.MaxHeight(max(float32(72), min(h*.72, h-112-reserve)))
-	})).Children(fn)
-}
-
 func choiceRow(name string, art func(), selected func() bool, choose func()) {
 	tap(choose).Label(name).Style(s.Width(s.Fill), s.MinHeight(54), s.HitSlop(0), s.Padding(10, 14), s.Gap(12), s.Radius(14),
 		s.Dynamic(func() s.Attr {
@@ -82,11 +30,11 @@ func choiceRow(name string, art func(), selected func() bool, choose func()) {
 }
 
 func pickCategory(v *value, editor *ui.Route) {
-	openPicker(func() {
+	openSheet(func() {
 		var create func()
 		if editor != nil {
 			create = func() {
-				closePicker()
+				closeSheet()
 				ctx.Post(func() {
 					if writing || !editor.Active() {
 						return
@@ -99,8 +47,8 @@ func pickCategory(v *value, editor *ui.Route) {
 				})
 			}
 		}
-		pickerHeader("选择分类", "新建", create)
-		pickerBody(0, func() {
+		sheetHeader("选择分类", "新建", create)
+		sheetBody(0, func() {
 			card(func() {
 				ids := append([]string{"-"}, labelIDs(state.Data.Categories)...)
 				if editor == nil {
@@ -114,7 +62,7 @@ func pickCategory(v *value, editor *ui.Route) {
 							badgeSize(category(core.Item{Category: &id}), 30)
 						}
 					}
-					choiceRow(categoryName(id), art, func() bool { return v.Get() == id }, func() { v.Set(id); closePicker() })
+					choiceRow(categoryName(id), art, func() bool { return v.Get() == id }, func() { v.Set(id); closeSheet() })
 				}
 			})
 		})
@@ -122,13 +70,13 @@ func pickCategory(v *value, editor *ui.Route) {
 }
 
 func pickCurrency(v *value) {
-	openPicker(func() {
-		pickerHeader("选择币种", "", nil)
+	openSheet(func() {
+		sheetHeader("选择币种", "", nil)
 		names := map[string]string{"CNY": "人民币", "USD": "美元", "GBP": "英镑", "EUR": "欧元", "HKD": "港币", "JPY": "日元"}
-		pickerBody(0, func() {
+		sheetBody(0, func() {
 			card(func() {
 				for _, code := range slices.Sorted(maps.Keys(core.Precision)) {
-					choiceRow(code+"   "+names[code], nil, func() bool { return v.Get() == code }, func() { v.Set(code); closePicker() })
+					choiceRow(code+"   "+names[code], nil, func() bool { return v.Get() == code }, func() { v.Set(code); closeSheet() })
 				}
 			})
 		})
@@ -136,13 +84,13 @@ func pickCurrency(v *value) {
 }
 
 func pickTags(tags *checks) {
-	openPicker(func() {
+	openSheet(func() {
 		draft := ui.NewSignalFunc(maps.Clone(tags.Peek()), nil)
-		pickerHeader("选择标签", "完成", func() { tags.Set(draft.Peek()); closePicker() })
-		pickerBody(0, func() {
+		text("选择标签", 18, ink()).Style(s.FontWeight(650), s.Margin(6, 4))
+		sheetBody(58, func() {
 			card(func() {
 				choiceRow("新建标签", func() { symbol("CirclePlus", 23, green()) }, func() bool { return false }, func() {
-					closePicker()
+					closeSheet()
 					ctx.Post(func() {
 						labelForm(true, "", func(id string) {
 							toggle(draft, id)
@@ -155,6 +103,7 @@ func pickTags(tags *checks) {
 				}
 			})
 		})
+		sheetActions("完成", false, func() { tags.Set(draft.Peek()); closeSheet() })
 	})
 }
 
@@ -183,7 +132,7 @@ func monthBrowser(start time.Time, date *value, chooseMonth func(string)) {
 		}
 		setMonth(cursor.Peek().AddDate(0, by, 0))
 	}
-	nav := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8))
+	nav := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center))
 	nav.OverlayShortcut(0, ui.KeyPageUp, func() { move(-1) }).OverlayShortcut(0, ui.KeyPageDown, func() { move(1) })
 	if date != nil {
 		for key, delta := range map[ui.Key]int{ui.KeyLeft: -1, ui.KeyRight: 1, ui.KeyUp: -7, ui.KeyDown: 7} {
@@ -207,6 +156,9 @@ func monthBrowser(start time.Time, date *value, chooseMonth func(string)) {
 			if months.Get() {
 				return cursor.Get().Format("2006 年")
 			}
+			if ctx.Size().Get().Width < 310 {
+				return cursor.Get().Format("2006年1月")
+			}
 			return cursor.Get().Format("2006 年 1 月")
 		}
 		if date == nil {
@@ -229,9 +181,9 @@ func monthBrowser(start time.Time, date *value, chooseMonth func(string)) {
 	ui.Dynamic(func() {
 		first := cursor.Get()
 		if months.Get() {
-			height := 54
+			height := float32(54)
 			if date != nil {
-				height = 77
+				height = (32 + 6*calendarRowHeight()) / 4
 			}
 			for r := range 4 {
 				row(func() {
@@ -240,7 +192,7 @@ func monthBrowser(start time.Time, date *value, chooseMonth func(string)) {
 						b := tap(func() {
 							if date == nil {
 								chooseMonth(m.Format("2006-01"))
-								closePicker()
+								closeSheet()
 								return
 							}
 							setMonth(m)
@@ -259,7 +211,17 @@ func monthBrowser(start time.Time, date *value, chooseMonth func(string)) {
 	})
 }
 
+const dateFooterHeight = 58
+
+// Fit six weeks above Save, allowing scrolling on very short screens.
+func calendarRowHeight() float32 {
+	h := sheetScrollHeight(sheetHeaderHeight + dateFooterHeight)
+	return max(34, min(46, (h-12-44-32)/6)) // padding, month navigation, weekdays
+}
+
 func calendarGrid(first time.Time, date *value, cursor *ui.Signal[time.Time]) {
+	height := calendarRowHeight()
+	size := min(40, height-2, (ctx.Size().Get().Width-44)/7)
 	offset := (int(first.Weekday()) + 6) % 7
 	last := first.AddDate(0, 1, -1).Day()
 	for week := -1; week < 6; week++ {
@@ -276,13 +238,13 @@ func calendarGrid(first time.Time, date *value, cursor *ui.Signal[time.Time]) {
 					continue
 				}
 				key := d.Format(time.DateOnly)
-				cell.Style(s.Height(46), s.Radius(20), s.Hover(s.Background(wash())), s.Cursor(s.CursorPointer)).Focusable().Label(dateCN(key)).OnClick(func() { date.Set(key); cursor.Set(monthStart(d)) }).Children(func() {
+				cell.Style(s.Height(height), s.Radius(20), s.Hover(s.Background(wash())), s.Cursor(s.CursorPointer)).Focusable().Label(dateCN(key)).OnClick(func() { date.Set(key); cursor.Set(monthStart(d)) }).Children(func() {
 					ui.DynamicOn(func() bool { return date.Get() == key }, func(active bool) {
 						c := ink()
 						if n < 1 || n > last {
 							c = muted()
 						}
-						dot := ui.Box().Style(s.Width(40), s.MaxWidth(s.Fill), s.Height(40), s.Radius(20), s.Align(s.Center), s.Justify(s.Center))
+						dot := ui.Box().Style(s.Width(size), s.MaxWidth(s.Fill), s.Height(size), s.Radius(20), s.Align(s.Center), s.Justify(s.Center))
 						if active {
 							dot.Style(s.Background(green()))
 							c = bg()
@@ -299,24 +261,24 @@ func calendarGrid(first time.Time, date *value, cursor *ui.Signal[time.Time]) {
 }
 
 func pickDate(label string, v *value, input ui.Element) {
-	openPicker(func() {
+	openSheet(func() {
 		start := v.Peek()
 		if !validDay(start) {
 			start = day
 		}
 		d, _ := time.Parse(time.DateOnly, start)
 		draft := val(start)
-		pickerHeader(label, "确定", func() { v.Set(draft.Peek()); closePicker() })
-		pickerBody(58, func() {
-			ui.Column().Style(s.Width(s.Fill), s.Background(color("#ffffff", "#1c1d21")), s.Radius(20), s.Padding(6), s.MinHeight(364)).Children(func() {
+		sheetHeader(label, "今天", func() { v.Set(day); closeSheet() })
+		sheetBody(dateFooterHeight, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Background(color("#ffffff", "#1c1d21")), s.Radius(20), s.Padding(6)).Children(func() {
 				monthBrowser(d, draft, nil)
 			})
 		})
 		row(func() {
-			link("手动输入", func() { closePicker(); ctx.Post(func() { input.Focus() }) })
+			link("手动输入", func() { closeSheet(); ctx.Post(func() { input.Focus() }) })
+			link("清空", func() { v.Set(""); closeSheet() })
 			spacer()
-			link("清空", func() { v.Set(""); closePicker() })
-			btn("今天", func() { v.Set(day); closePicker() })
+			btn("保存", func() { v.Set(draft.Peek()); closeSheet() })
 		})
 	})
 }

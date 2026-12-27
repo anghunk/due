@@ -80,8 +80,7 @@ func (c iconChoice) resolve(name string) *core.ItemIcon {
 }
 
 func pickItemIcon(draft *ui.Signal[iconChoice], name string, inherited core.Label) {
-	ctx.Blur()
-	dialog = func() {
+	openSheet(func() {
 		choice := ui.NewSignal(draft.Peek())
 		resolved := ui.NewMemo(func() *core.ItemIcon { return choice.Get().resolve(name) })
 		preview := func() core.ItemIcon {
@@ -95,14 +94,14 @@ func pickItemIcon(draft *ui.Signal[iconChoice], name string, inherited core.Labe
 			choice.Set(iconChoice{fixed: &icon})
 		}
 		row(func() {
-			title("事项图标")
+			text("事项图标", 18, ink()).Style(s.FontWeight(650))
 			spacer()
 			chip("自动匹配", func() bool { return choice.Get().auto }, func() { choice.Set(iconChoice{auto: true}) })
 			chip("跟随分类", func() bool { return !choice.Get().auto && inherits() }, func() { choice.Set(iconChoice{}) })
 		})
-		ui.ScrollView().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.MaxHeight(max(float32(72), ctx.Size().Get().Height-246)) }), s.Gap(6)).Children(func() {
+		sheetBody(104, func() {
 			for group, label := range []string{"常用与订阅", "数码与服务", "财务与办公", "生活与出行"} {
-				text(label, 13, muted()).Style(s.MarginTop(6), s.FontWeight(550))
+				text(label, 13, muted()).Style(s.Margin(10, 4, 6), s.FontWeight(550))
 				iconGrid(group, preview, inherits, pick)
 			}
 		})
@@ -116,8 +115,12 @@ func pickItemIcon(draft *ui.Signal[iconChoice], name string, inherited core.Labe
 			}
 		})
 		row(func() {
-			link("取消", func() { modal.Set(false) })
+			link("取消", closeSheet)
 			spacer()
+			ui.Dynamic(func() {
+				icon := preview()
+				drawItemIcon(icon.Icon, icon.Color, 28)
+			})
 			ui.Text(func() string {
 				if inherits() {
 					return "跟随分类"
@@ -127,11 +130,10 @@ func pickItemIcon(draft *ui.Signal[iconChoice], name string, inherited core.Labe
 			spacer()
 			btn("完成", func() {
 				draft.Set(choice.Peek())
-				modal.Set(false)
+				closeSheet()
 			})
 		})
-	}
-	modal.Set(true)
+	})
 }
 
 func iconGrid(group int, preview func() core.ItemIcon, follow func() bool, pick func(core.ItemIcon)) {

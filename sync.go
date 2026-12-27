@@ -465,42 +465,37 @@ func connectDAV(c dav.Client, unlocked func()) {
 // incorrect key uses the same response without repeating the WebDAV probe.
 func unlockLibrary(c dav.Client, r dav.Reply, unlocked func()) {
 	revision := state.Rev
-	dialog = func() {
+	openFormSheet(func() {
 		key, msg := val(""), val("")
 		title("解锁云端数据")
 		sub("此目录已有加密数据。请输入首次同步时保存的恢复密钥。")
 		keepVisible(ui.TextInput(key).Password(true).Placeholder("恢复密钥").Style(inputLook(), s.Width(s.Fill)))
 		ui.Text(msg).Style(s.FontSize(14), s.TextColor(red()))
-		row(func() {
-			link("取消", func() { modal.Set(false) })
-			spacer()
-			btn("解锁并同步", func() {
-				c.Key = strings.TrimSpace(key.Peek())
-				if core.KeyID(c.Key) == "" {
-					msg.Set("请填写完整的恢复密钥")
+		sheetActions("解锁并同步", false, func() {
+			c.Key = strings.TrimSpace(key.Peek())
+			if core.KeyID(c.Key) == "" {
+				msg.Set("请填写完整的恢复密钥")
+				return
+			}
+			p, e := c.Decode(r)
+			if e != nil {
+				msg.Set(e.Error())
+				return
+			}
+			if p.Version == 0 {
+				msg.Set("云端数据版本异常，已停止同步")
+				return
+			}
+			closeSheet()
+			ctx.Post(func() {
+				if state.Rev != revision || writing || running || !foreground || router.Path() != "/cloud" {
+					notice.Set("状态已变化，请重新连接")
 					return
 				}
-				p, e := c.Decode(r)
-				if e != nil {
-					msg.Set(e.Error())
-					return
-				}
-				if p.Version == 0 {
-					msg.Set("云端数据版本异常，已停止同步")
-					return
-				}
-				modal.Set(false)
-				ctx.Post(func() {
-					if state.Rev != revision || writing || running || !foreground || router.Path() != "/cloud" {
-						notice.Set("状态已变化，请重新连接")
-						return
-					}
-					pairLibrary(c, p, unlocked)
-				})
+				pairLibrary(c, p, unlocked)
 			})
 		})
-	}
-	modal.Set(true)
+	})
 }
 
 func pairLibrary(c dav.Client, p core.Package, unlocked func()) {
@@ -527,7 +522,7 @@ func pairLibrary(c dav.Client, p core.Package, unlocked func()) {
 		p.Dataset = core.ID()
 		revision := state.Rev
 		c.Key = core.Key()
-		dialog = func() {
+		openFormSheet(func() {
 			title("保存恢复密钥")
 			if old != nil {
 				sub("将切换同步位置，原目录的数据会保留。")
@@ -544,20 +539,15 @@ func pairLibrary(c dav.Client, p core.Package, unlocked func()) {
 					}
 				})
 			}).Children(func() { ui.Text(copyLabel).Style(s.TextColor(green()), s.FontSize(15)) })
-			row(func() {
-				link("取消", func() { modal.Set(false) })
-				spacer()
-				btn("已保存，开始同步", func() {
-					modal.Set(false)
-					if state.Rev != revision || writing || running || !foreground || router.Path() != "/cloud" {
-						notice.Set("状态已变化，请重新连接")
-						return
-					}
-					submit(p.Data)
-				})
+			sheetActions("已保存，开始同步", false, func() {
+				closeSheet()
+				if state.Rev != revision || writing || running || !foreground || router.Path() != "/cloud" {
+					notice.Set("状态已变化，请重新连接")
+					return
+				}
+				submit(p.Data)
 			})
-		}
-		modal.Set(true)
+		})
 		return
 	}
 	// A fresh device can adopt the entire remote snapshot without merging
@@ -874,15 +864,15 @@ func historyList(cl dav.Client, dataset string) {
 		names, e := cl.History(cx)
 		return func() {
 			notice.Set("")
-			dialog = func() {
-				title("云端历史")
+			openSheet(func() {
+				sheetHeader("云端历史", "", nil)
 				if len(names) == 0 {
 					sub("尚无历史版本")
 				}
-				ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(ctx.Size().Get().Height*.6)).Children(func() {
+				sheetBody(0, func() {
 					for _, n := range names {
 						entry(n[:10]+" · "+n[11:19]+"  核验并预览", func() {
-							modal.Set(false)
+							closeSheet()
 							manualJob(func(cx context.Context) (func(), error) {
 								r, e := cl.Do(cx, "GET", "backups/"+n, "", "")
 								if e != nil {
@@ -903,8 +893,7 @@ func historyList(cl dav.Client, dataset string) {
 						})
 					}
 				})
-			}
-			modal.Set(true)
+			})
 		}, e
 	})
 }

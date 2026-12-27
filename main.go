@@ -15,27 +15,34 @@ import (
 )
 
 var router = ui.NewRouter("/")
-var modal = ui.NewSignal(false)
-var dialog func()
 var dirty func() bool
 var routes = []string{"/", "/groups", "/stats", "/me"}
 var titles = []string{"首页", "分类", "统计", "我的"}
 var nextFilter core.Filter
 var focusSearch bool
 
+const (
+	lightBackground = "#f3f4f7"
+	darkBackground  = "#101113"
+)
+
 func main() {
 	mygo.App.SetName("Due")
 	mygo.App.SetLanguages("zh-Hans")
 	mygo.App.SetLocale("zh-Hans")
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{Title: "到期清单 · Due", Content: ui.View(root), BackgroundColor: "light-dark(#f3f4f7, #101113)"})
+		mygo.NewWindow(mygo.WindowOptions{Title: "到期清单 · Due", Content: ui.View(root), BackgroundColor: "light-dark(" + lightBackground + ", " + darkBackground + ")"})
 	})
 	if err := mygo.App.Run(); err != nil {
 		panic(err)
 	}
 }
 func themes() (*ui.Theme, *ui.Theme) {
-	return ui.LightTheme().WithAccent(s.Hex("#14765e")), ui.DarkTheme().WithAccent(s.Hex("#91d7bc"))
+	// The router paints the theme background under both pages during slides.
+	light := ui.LightTheme().WithAccent(s.Hex("#14765e"))
+	dark := ui.DarkTheme().WithAccent(s.Hex("#91d7bc"))
+	light.Background, dark.Background = s.Hex(lightBackground), s.Hex(darkBackground)
+	return light, dark
 }
 func color(l, d string) s.Color {
 	if ctx.Theme().Dark {
@@ -43,7 +50,7 @@ func color(l, d string) s.Color {
 	}
 	return s.Hex(l)
 }
-func bg() s.Color    { return color("#f3f4f7", "#101113") }
+func bg() s.Color    { return color(lightBackground, darkBackground) }
 func ink() s.Color   { return color("#191c20", "#f5f5f7") }
 func green() s.Color { return color("#14765e", "#91d7bc") }
 func muted() s.Color { return color("#626771", "#b5bbc4") }
@@ -93,27 +100,17 @@ func back() {
 	}
 }
 func listing(f core.Filter) { nextFilter = f; open("/list/" + core.ID()) }
-func ask(t, msg, yes string, fn func()) {
-	dialog = func() {
-		title(t)
-		ui.ScrollView().Style(s.MaxHeight(ctx.Size().Get().Height*.53), s.Width(s.Fill)).Children(func() { text(msg, 15, ink()).Selectable() })
-		flow(func() { link("取消", func() { modal.Set(false) }); btn(yes, func() { modal.Set(false); fn() }) })
-	}
-	modal.Set(true)
-}
 func root() {
 	ctx = ui.Current()
+	// Keep the outgoing page visible until the incoming page covers it.
+	router.Transition = ui.PageSlide
 	noticeViewport()
 	setup()
 	prepareCache()
 	refresh()
 	router.BeforeNavigate = func(e ui.NavigationEvent) bool {
-		if pickerOpen.Peek() {
-			closePicker()
-			return false
-		}
-		if modal.Peek() {
-			modal.Set(false)
+		if sheetOpen.Peek() {
+			closeSheet()
 			return false
 		}
 		if writing {
@@ -137,16 +134,13 @@ func root() {
 		return true
 	}
 	ui.Shortcut(0, ui.KeyEscape, func() {
-		if pickerOpen.Peek() {
-			closePicker()
-		} else if modal.Peek() {
-			modal.Set(false)
+		if sheetOpen.Peek() {
+			closeSheet()
 		} else if router.CanGoBack() {
 			back()
 		}
 	})
-	pickerLayer()
-	ui.Dialog(modal, func(p ui.Element) { p.Style(s.Gap(16), s.Padding(20), s.Background(bg())); dialog() })
+	sheetLayer()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Dynamic(func() s.Attr { return s.Background(bg()) })).Children(func() {
 		ui.DynamicOn(func() bool { return rev.Get() > 0 }, func(ok bool) {
 			if !ok {
@@ -389,18 +383,8 @@ func homeHeader() {
 			ui.Row().Style(s.Width(312)).Children(nav)
 		}
 		spacer()
-		// Finish the current turn even when the server responds in a few frames.
-		spin := ui.NewAnimated(0, ui.Animation{Duration: 700 * time.Millisecond, Ease: ui.Linear})
-		ui.Watch(func() bool { return status.Get() == "同步中" && spin.Settled() }, func(ready, _ bool) {
-			if ready {
-				spin.Set(spin.Peek() + 360)
-			}
-		})
 		ui.Dynamic(func() {
 			value := status.Get()
-			if !spin.Settled() && (value == "已同步" || value == "已暂停") {
-				value = "同步中"
-			}
 			key, tint := "Cloud", green()
 			switch value {
 			case "仅本机":
@@ -419,6 +403,10 @@ func homeHeader() {
 			tap(func() { startSync(syncManual) }).Label("立即同步，"+value).Style(s.Padding(0), s.MinWidth(dim(24, 40)), touchPad(3, 4)).Children(func() {
 				icon := symbol(key, dim(23, 21), tint)
 				if value == "同步中" {
+					// Dispose the animation with the busy icon as soon as sync finishes.
+					spin := ui.Keyframes([]ui.Keyframe{
+						{Value: 0}, {At: 700 * time.Millisecond, Value: 360, Ease: ui.Linear},
+					}, ui.KeyframeOptions{Repeat: ui.RepeatForever})
 					icon.Style(ui.LivePose(ui.AnimatedPose{Rotate: spin}))
 				}
 			})

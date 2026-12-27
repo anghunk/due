@@ -88,25 +88,24 @@ func keyForm(fn func(string)) {
 	k := core.Key()
 	v := val("")
 	msg := val("")
-	dialog = func() {
+	openFormSheet(func() {
 		title("单独保存恢复密钥")
 		sub("标识 " + core.KeyID(k))
 		sub("请复制到安全位置，再粘贴确认。密钥丢失将无法解密。")
 		ui.TextArea(val(k)).ReadOnly(true).Style(s.Width(s.Fill), s.Height(92))
 		link("复制密钥", func() { ctx.WriteClipboard(k) })
 		sub("回填确认")
-		ui.TextInput(v).Password(true).Style(s.Width(s.Fill), s.Height(44))
+		keepVisible(ui.TextInput(v).Password(true).Style(inputLook(), s.Width(s.Fill)))
 		ui.Text(msg).Style(s.TextColor(red()))
-		btn("我已保存", func() {
+		sheetActions("我已保存", false, func() {
 			if strings.TrimSpace(v.Peek()) != k {
 				msg.Set("密钥不一致")
 				return
 			}
-			modal.Set(false)
+			closeSheet()
 			ctx.Post(func() { fn(k) })
 		})
-	}
-	modal.Set(true)
+	})
 }
 func encrypted(p core.Package) {
 	export := func(k string) {
@@ -144,26 +143,25 @@ func importFile() {
 				preview(p)
 			}
 			if strings.HasPrefix(raw, "DUE.") {
-				dialog = func() {
+				openFormSheet(func() {
 					title("解锁备份")
 					if parts := strings.SplitN(raw, ".", 5); len(parts) == 5 && len(parts[3]) == 16 {
 						sub("密钥标识 " + parts[3])
 					}
 					k := val("")
 					msg := val("")
-					ui.TextInput(k).Password(true).Style(s.Width(s.Fill))
+					keepVisible(ui.TextInput(k).Password(true).Style(inputLook(), s.Width(s.Fill)))
 					ui.Text(msg)
-					btn("解锁", func() {
+					sheetActions("解锁", false, func() {
 						plain, e := core.Crypt(raw, strings.TrimSpace(k.Peek()), false)
 						if e != nil {
 							msg.Set(e.Error())
 							return
 						}
-						modal.Set(false)
+						closeSheet()
 						ctx.Post(func() { load(plain) })
 					})
-				}
-				modal.Set(true)
+				})
 			} else {
 				load(raw)
 			}

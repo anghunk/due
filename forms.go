@@ -562,7 +562,7 @@ func detail(id string) {
 				link("纠正", func() { open("/renew/" + id + "?event=" + e.ID) })
 				if j == len(a)-1 {
 					danger("撤销续期", func() {
-						ask("撤销末笔续期", "恢复至 "+e.From+"，从统计移除 "+e.Paid.String(), "确认撤销", func() {
+						askDestructive("撤销末笔续期", "恢复至 "+e.From+"，从统计移除 "+e.Paid.String(), "确认撤销", func() {
 							if guardItem(id, x) {
 								mutate(func(d core.Data) { y := d.Items[id]; y.Undo(); d.Items[id] = y }, true, nil)
 							}
@@ -579,21 +579,45 @@ func detail(id string) {
 			text("续期", 14, green()).Style(s.FontWeight(550))
 		})
 		ui.Box().Style(s.Width(1), s.Height(14), s.Background(line()))
-		tap(func() {
-			ask("移入回收站", fmt.Sprintf("%s 和 %d 笔续期将从统计移除，30 天内可恢复。", x.Name, len(a)), "确认移入", func() {
-				if guardItem(id, x) {
-					mutate(func(d core.Data) {
-						y := d.Items[id]
-						dd, ts := day, stamp()
-						y.Deleted = &dd
-						y.Stamp = &ts
-						d.Items[id] = y
-					}, false, finish)
-				}
-			})
-		}).Label("移入回收站").Style(action).Children(func() {
+		tap(func() { confirmTrash(id, x) }).Label("移入回收站").Style(action).Children(func() {
 			symbol("Trash2", 15, muted())
 			text("移入回收站", 14, muted())
 		})
+	})
+}
+
+func confirmTrash(id string, x core.Item) {
+	confirmSheet("移入回收站？", "确认移入", true, func() {
+		history := "暂无续期"
+		impact := "事项将从清单和统计中隐藏。"
+		if n := len(x.Active()); n > 0 {
+			history = fmt.Sprintf("%d 笔续期", n)
+			impact = "事项将从清单中隐藏，相关支出不再计入统计。"
+		}
+		card(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Padding(14, 0), s.Gap(12), s.Align(s.Center)).Children(func() {
+				badgeSize(category(x), 40)
+				ui.Column().Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Gap(5)).Children(func() {
+					text(x.Name, 17, ink()).Style(s.FontWeight(600))
+					text(x.History.Due+" 到期 · "+history, 13, muted())
+				})
+			})
+		})
+		text(impact, 15, muted())
+		row(func() {
+			symbol("History", 17, green())
+			text("30 天内可在回收站恢复", 14, green()).Style(s.FontWeight(550))
+		})
+	}, func() {
+		if !guardItem(id, x) {
+			return
+		}
+		mutate(func(d core.Data) {
+			y := d.Items[id]
+			dd, ts := day, stamp()
+			y.Deleted = &dd
+			y.Stamp = &ts
+			d.Items[id] = y
+		}, false, finish)
 	})
 }
