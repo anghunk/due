@@ -299,6 +299,7 @@ func restorePage() func() {
 										}
 										cred = Credentials{}
 										finish()
+										showSaved()
 									})
 								})
 							})

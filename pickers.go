@@ -81,20 +81,29 @@ func choiceRow(name string, art func(), selected func() bool, choose func()) {
 	})
 }
 
-func pickCategory(v *value, all bool) {
+func pickCategory(v *value, editor *ui.Route) {
 	openPicker(func() {
 		var create func()
-		if !all {
+		if editor != nil {
 			create = func() {
 				closePicker()
-				ctx.Post(func() { labelForm(false, "", v.Set) })
+				ctx.Post(func() {
+					if writing || !editor.Active() {
+						return
+					}
+					// Preserve the form and its scroll position until the new category returns.
+					editor.KeepAlive(true)
+					dirty = nil
+					nextCategoryTarget = v
+					open("/category/new")
+				})
 			}
 		}
 		pickerHeader("选择分类", "新建", create)
 		pickerBody(0, func() {
 			card(func() {
 				ids := append([]string{"-"}, labelIDs(state.Data.Categories)...)
-				if all {
+				if editor == nil {
 					ids = append([]string{""}, ids...)
 				}
 				for _, id := range ids {

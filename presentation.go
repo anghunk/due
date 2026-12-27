@@ -15,9 +15,10 @@ func dim(web, mobile int) int {
 	}
 	return web
 }
-func symbol(k string, n int, c s.Color) {
-	ui.Icon(symbols[k]).Style(s.Width(n), s.Height(n), s.TextColor(c))
+func symbol(k string, n int, c s.Color) ui.Element {
+	return ui.Icon(symbols[k]).Style(s.Width(n), s.Height(n), s.TextColor(c))
 }
+
 // Wide layouts have no bottom tabs, so provide a way back to home.
 func tabHeading(name string, action func()) {
 	ui.DynamicOn(narrow, func(small bool) { heading(name, !small, action) })
@@ -107,34 +108,34 @@ func landscapeCard(k, t, desc string, compact bool, fn func(), label *core.Label
 		grad = dusk
 		opacity = .68
 	}
-	w, h, height := dim(57, 77), dim(100, 50), dim(178, 166)
+	py, px, gap := dim(20, 15), dim(26, 16), dim(9, 7)
+	titleSize := dim(26, 20)
 	if compact {
-		w, h, height = dim(48, 65), dim(80, 46), dim(147, 132)
+		py, gap, titleSize = dim(16, 12), dim(6, 4), dim(23, 19)
 	}
-	py, px, gap := dim(31, 24), dim(36, 18), dim(15, 13)
-	if compact {
-		py, px, gap = dim(23, 18), dim(28, 18), 10
+	// The illustration only occupies the lower right, never a row of its own.
+	w, h := dim(34, 43), dim(86, 46)
+	if label != nil {
+		w, h = dim(31, 36), dim(74, 36)
 	}
-	// Keep the illustration pinned to the bottom when a long title grows the card.
-	bottom := 12
-	if narrow() {
-		bottom = 56
-		if compact {
-			bottom = 43
+	if desc == "" {
+		w, h = dim(29, 34), dim(66, 32)
+		if ctx.Size().Get().Width < 350 {
+			titleSize = 18
 		}
 	}
-	el.Style(s.Width(s.Fill), s.MinHeight(height), s.Overflow(s.Clip), s.Radius(24), ui.GradientFill(grad)).Children(func() {
-		ui.Image(icons[8]).Fit(ui.FillBox).Style(s.Position(s.Absolute), s.Right(0), s.Bottom(0), s.Width(s.Percent(float32(w))), s.Height(float32(height*h)/100), s.Opacity(opacity))
-		ui.Column().Style(s.Width(s.Fill), s.Padding(py, float32(px), float32(bottom)), s.Gap(gap), s.Align(s.Start)).Children(func() {
+	el.Style(s.Width(s.Fill), s.Overflow(s.Clip), s.Radius(20), ui.GradientFill(grad)).Children(func() {
+		ui.Image(icons[8]).Fit(ui.FillBox).Style(s.Position(s.Absolute), s.Right(0), s.Bottom(0), s.Width(s.Percent(float32(w))), s.Height(h), s.Opacity(opacity))
+		ui.Column().Style(s.Width(s.Fill), s.Padding(py, float32(px)), s.Gap(gap), s.Align(s.Start)).Children(func() {
 			tint := color("#467663", "#cde5d6")
 			if label == nil {
-				text(k, 13, tint)
+				text(k, dim(13, 12), tint)
 			} else {
-				row(func() { badgeSize(*label, 34); text(k, 13, tint).Style(s.Grow(1)) })
+				row(func() { badgeSize(*label, dim(28, 24)); text(k, dim(13, 12), tint).Style(s.Grow(1)) })
 			}
-			text(t, dim(30, 21), color("#205544", "#e6f3ea")).Style(s.FontWeight(650), s.MaxWidth(s.Percent(float32(dim(75, 100))))).Selectable()
+			text(t, titleSize, color("#205544", "#e6f3ea")).Style(s.FontWeight(650), s.MaxWidth(s.Percent(float32(dim(70, 100))))).Selectable()
 			if desc != "" {
-				text(desc, dim(14, 12), tint).Style(s.MaxWidth(s.Percent(float32(dim(65, 80)))))
+				text(desc, dim(14, 12), tint).Style(s.MaxWidth(s.Percent(65)))
 			}
 		})
 	})

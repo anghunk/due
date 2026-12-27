@@ -10,24 +10,35 @@ import (
 	"time"
 )
 
-func home() {
+const homeBatch = 10
+
+type homeFeed struct {
+	page   *ui.Route
+	scroll *ui.ScrollState
+	limit  *ui.Signal[int]
+}
+
+func newHomeFeed(r *ui.Route) *homeFeed {
+	return &homeFeed{page: r, scroll: ui.NewScrollState(), limit: ui.NewSignal(homeBatch)}
+}
+
+func (feed *homeFeed) render() {
 	v := state.Data.View(day, "", core.Filter{})
-	var upcoming []string
+	first := ""
 	n := 0
 	for _, id := range v.List {
-		if v.Days[id] >= 0 {
-			upcoming = append(upcoming, id)
-			if v.Days[id] < 7 {
-				n++
+		if v.Days[id] >= 0 && v.Days[id] < 7 {
+			if n == 0 {
+				first = id
 			}
+			n++
 		}
 	}
 	t, _ := time.Parse(time.DateOnly, day)
 	date := fmt.Sprintf("%d 月 %d 日 · 星期%s", t.Month(), t.Day(), string([]rune("日一二三四五六")[t.Weekday()]))
 	if len(state.Data.Items) == 0 {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(660), s.AlignSelf(s.Center), s.Gap(14)).Children(func() {
-			landscape(date, "从第一件事开始", "记下名称和到期日就好。", true, nil)
-			heading("还没有事项", false, nil)
+			landscape(date, "还没有事项", "记下名称和到期日就好。", true, nil)
 			sub("数据先保存在这台设备上。换设备之前，请记得备份或连接 WebDAV。")
 			call("添加第一件事", func() { open("/edit") })
 			sub("已经用过到期清单？")
@@ -42,15 +53,14 @@ func home() {
 	msg, desc := "未来 7 天暂无到期事项", ""
 	if n > 0 {
 		msg = fmt.Sprintf("未来 7 天，%d 件事到期", n)
-		id := upcoming[0]
-		name := []rune(state.Data.Items[id].Name)
-		remaining := core.Left(v.Days[id])
+		name := []rune(state.Data.Items[first].Name)
+		remaining := core.Left(v.Days[first])
 		limit := 12
 		if smallWidth := max(float32(276), ctx.Size().Get().Width); narrow() {
 			if smallWidth < 300 {
 				msg = fmt.Sprintf("7 天内 %d 件到期", n)
 			}
-			limit = min(limit, max(5, int((smallWidth-72)*.8/12)-len([]rune(remaining))-1))
+			limit = min(limit, max(5, int((smallWidth-68)*.65/12)-len([]rune(remaining))-1))
 		}
 		if len(name) > limit {
 			name = append(name[:limit-1], '…')
@@ -58,23 +68,70 @@ func home() {
 		desc = string(name) + remaining + "。"
 	}
 	landscape(date, msg, desc, false, func() { listing(core.Filter{Start: day, End: core.Shift(day, 6)}) })
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.MarginTop(dim(15, 10))).Children(func() {
-		text("最近到期", dim(23, 20), ink()).Style(s.FontWeight(650))
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.MarginTop(dim(8, 2))).Children(func() {
+		text("全部事项", dim(23, 20), ink()).Style(s.FontWeight(650))
+		text(fmt.Sprintf("%d 件", len(v.List)), 13, muted()).Style(s.MarginLeft(8))
 		spacer()
-		tap(func() { listing(core.Filter{}) }).Style(s.Padding(0), s.MinHeight(26), touchPad(11, 4)).Children(func() { text("查看全部", 13, muted()); symbol("ChevronRight", 16, muted()) })
+		tap(func() { open("/list/" + core.ID() + "?filters=1") }).Style(s.Padding(0), s.MinHeight(26), touchPad(11, 4)).Children(func() { symbol("SlidersHorizontal", 16, green()); text("筛选", 13, green()) })
 	})
-	if len(upcoming) == 0 {
-		if len(v.List) > 0 {
-			entry("查看已过期事项", func() { listing(core.Filter{State: "past"}) })
-		} else {
-			entry("前往回收站", func() { open("/trash") })
-		}
+	total := len(v.List)
+	if total == 0 {
+		entry("前往回收站", func() { open("/trash") })
 		return
 	}
 	card(func() {
-		for index, id := range upcoming[:min(5, len(upcoming))] {
-			itemLine(id, v.Days[id], index == min(5, len(upcoming))-1, false)
+		ui.For(func() []string { return v.List[:min(feed.limit.Get(), total)] }, func(id string) string { return id }, func(id string) {
+			itemLine(id, v.Days[id], id == v.List[total-1], false)
+		})
+	})
+	if total > homeBatch {
+		feed.footer(total)
+	}
+}
+
+func (feed *homeFeed) footer(total int) {
+	loading := ui.NewSignal(false)
+	var cancel func()
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
 		}
+	})
+	load := func() {
+		if loading.Peek() || feed.limit.Peek() >= total {
+			return
+		}
+		loading.Set(true)
+		cancel = ctx.After(200*time.Millisecond, func() {
+			if feed.page.Active() {
+				feed.limit.Set(min(total, feed.limit.Peek()+homeBatch))
+			}
+			loading.Set(false)
+		})
+	}
+	ui.Watch(func() bool {
+		y := feed.scroll.Y()
+		return feed.page.Active() && y > 0 && feed.scroll.MaxY()-y < 140
+	}, func(near, _ bool) {
+		if near {
+			load()
+		}
+	})
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(38), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
+		ui.Dynamic(func() {
+			switch {
+			case loading.Get():
+				ui.Spinner().Style(s.Width(16), s.Height(16))
+				text("正在加载…", 13, muted())
+			case feed.limit.Get() >= total:
+				text(fmt.Sprintf("已显示全部 %d 件事项", total), 13, muted())
+			default:
+				tap(load).Style(s.MinHeight(36)).Children(func() {
+					text("加载更多", 13, green())
+					symbol("ChevronDown", 15, green())
+				})
+			}
+		})
 	})
 }
 func badge(l core.Label) { badgeSize(l, dim(46, 40)) }

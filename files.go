@@ -4,7 +4,6 @@ package main
 
 import (
 	"due/core"
-	_ "embed"
 	"fmt"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -31,7 +30,6 @@ func settings() {
 		menuItem("ArrowLeftRight", "导入导出", "", func() { open("/files") })
 		menuItem("Trash2", "回收站", fmt.Sprintf("%d 件", len(state.Data.View(day, "", core.Filter{Trash: true}).List)), func() { open("/trash") })
 	})
-	ui.Box().Style(s.Height(4))
 	card(func() {
 		menuItem("Moon", "外观", state.Theme, func() { open("/appearance") })
 		menuItem("Info", "关于与隐私", "", func() { open("/about") })
@@ -45,9 +43,33 @@ func about() {
 		ui.Text(cache).Style(s.TextColor(muted()))
 		link("重试准备离线资源", prepareCache)
 	}
-	menuItem("License", "开源许可", "", func() { download("NOTICE.txt", licenses) })
+	menuItem("Info", "产品介绍", "", func() { open("/intro") })
 	menuItem("Phone", "如何换机？", "", func() {
 		ask("换机", "在旧设备导出加密包并单独保管密钥，在新设备选择导入。也可连接同一个 WebDAV 目录，输入恢复密钥并预览。", "打开备份", func() { open("/files") })
+	})
+}
+func productIntro() {
+	heading("产品介绍", true, nil)
+	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(9), s.Padding(10, 0, 14)).Children(func() {
+		ui.Image(iconBitmap(currentIcon.Get())).Style(s.Width(68), s.Height(68))
+		text("到期清单 · Due", 22, ink()).Style(s.FontWeight(650))
+		text("把分散的到期日，放在一张清单里。", 14, muted())
+	})
+	card(func() {
+		for _, entry := range [][3]string{
+			{"CalendarDays", "查看近期到期", "记下会员、证件或保修的到期日。首页会汇总未来 7 天的事项，点开月历还能查看某一天的清单。"},
+			{"Tag", "分类和查找", "用分类和标签整理事项，按名称、备注或日期筛选。"},
+			{"Wallet", "记录续期支出", "续期时填写新日期和实付金额，统计页会按月和币种汇总。"},
+			{"CloudCheck", "离线使用，按需同步", "数据保存在本机。可以导出备份，也可以连接 WebDAV，在多台设备之间同步。"},
+		} {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(12), s.Padding(14, 0)).Children(func() {
+				listArt(entry[0])
+				ui.Column().Style(s.Width(0), s.Grow(1), s.Gap(6)).Children(func() {
+					text(entry[1], 16, ink()).Style(s.FontWeight(600))
+					text(entry[2], 14, muted())
+				})
+			})
+		}
 	})
 }
 func download(name, raw string) {
@@ -57,7 +79,7 @@ func download(name, raw string) {
 			if e != nil {
 				notice.Set("文件未保存，请检查权限和空间")
 			} else {
-				notice.Set(msg)
+				showSuccess(msg)
 			}
 		})
 	}()
@@ -186,6 +208,3 @@ func filesPage() {
 	}
 
 }
-
-//go:embed resources/NOTICE.txt
-var licenses string

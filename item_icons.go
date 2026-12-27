@@ -65,35 +65,52 @@ func drawItemIcon(key, shade, size int) {
 	ui.Image(img).Style(s.Width(size), s.Height(size))
 }
 
-func pickItemIcon(draft *ui.Signal[*core.ItemIcon], inherited core.Label) {
+// Automatic matching is a draft option. Only the resulting icon (or nil
+// for category inheritance) is stored with the item.
+type iconChoice struct {
+	auto  bool
+	fixed *core.ItemIcon
+}
+
+func (c iconChoice) resolve(name string) *core.ItemIcon {
+	if c.auto {
+		return core.SuggestItemIcon(name)
+	}
+	return c.fixed
+}
+
+func pickItemIcon(draft *ui.Signal[iconChoice], name string, inherited core.Label) {
 	ctx.Blur()
 	dialog = func() {
-		initial := draft.Peek()
-		follow := ui.NewSignal(initial == nil)
-		if initial == nil {
-			initial = &core.ItemIcon{Icon: inherited.Icon, Color: inherited.Color}
+		choice := ui.NewSignal(draft.Peek())
+		resolved := ui.NewMemo(func() *core.ItemIcon { return choice.Get().resolve(name) })
+		preview := func() core.ItemIcon {
+			if icon := resolved.Get(); icon != nil {
+				return *icon
+			}
+			return core.ItemIcon{Icon: inherited.Icon, Color: inherited.Color}
 		}
-		shape, shade := ui.NewSignal(initial.Icon), ui.NewSignal(initial.Color)
+		inherits := func() bool { return resolved.Get() == nil }
+		pick := func(icon core.ItemIcon) {
+			choice.Set(iconChoice{fixed: &icon})
+		}
 		row(func() {
 			title("事项图标")
 			spacer()
-			chip("跟随分类", follow.Get, func() {
-				shape.Set(inherited.Icon)
-				shade.Set(inherited.Color)
-				follow.Set(true)
-			})
+			chip("自动匹配", func() bool { return choice.Get().auto }, func() { choice.Set(iconChoice{auto: true}) })
+			chip("跟随分类", func() bool { return !choice.Get().auto && inherits() }, func() { choice.Set(iconChoice{}) })
 		})
 		ui.ScrollView().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.MaxHeight(max(float32(72), ctx.Size().Get().Height-246)) }), s.Gap(6)).Children(func() {
 			for group, label := range []string{"常用与订阅", "数码与服务", "财务与办公", "生活与出行"} {
 				text(label, 13, muted()).Style(s.MarginTop(6), s.FontWeight(550))
-				iconGrid(group, shape, shade, follow)
+				iconGrid(group, preview, inherits, pick)
 			}
 		})
 		ui.Row().Style(s.Width(s.Fill)).Children(func() {
 			for i, name := range core.IconColors {
-				tap(func() { shade.Set(i); follow.Set(false) }).Label(name+"色").Style(s.Grow(1), s.Width(0), s.HitSlop(0), s.Padding(0)).Children(func() {
+				tap(func() { pick(core.ItemIcon{Icon: preview().Icon, Color: i}) }).Label(name+"色").Style(s.Grow(1), s.Width(0), s.HitSlop(0), s.Padding(0)).Children(func() {
 					ui.Box().Style(s.Width(29), s.Height(29), s.Radius(15), s.Background(s.Hex(categoryColors[i][1])), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-						ui.Show(func() bool { return shade.Get() == i }, func() { symbol("CircleCheck", 22, s.Hex("#ffffff")) })
+						ui.Show(func() bool { return preview().Color == i }, func() { symbol("CircleCheck", 22, s.Hex("#ffffff")) })
 					})
 				})
 			}
@@ -102,18 +119,14 @@ func pickItemIcon(draft *ui.Signal[*core.ItemIcon], inherited core.Label) {
 			link("取消", func() { modal.Set(false) })
 			spacer()
 			ui.Text(func() string {
-				if follow.Get() {
+				if inherits() {
 					return "跟随分类"
 				}
-				return core.IconNames[shape.Get()]
+				return core.IconNames[preview().Icon]
 			}).Style(s.FontSize(13), s.TextColor(muted()), s.MinWidth(0))
 			spacer()
 			btn("完成", func() {
-				if follow.Peek() {
-					draft.Set(nil)
-				} else {
-					draft.Set(&core.ItemIcon{Icon: shape.Peek(), Color: shade.Peek()})
-				}
+				draft.Set(choice.Peek())
 				modal.Set(false)
 			})
 		})
@@ -121,19 +134,19 @@ func pickItemIcon(draft *ui.Signal[*core.ItemIcon], inherited core.Label) {
 	modal.Set(true)
 }
 
-func iconGrid(group int, shape, shade *ui.Signal[int], follow *ui.Signal[bool]) {
+func iconGrid(group int, preview func() core.ItemIcon, follow func() bool, pick func(core.ItemIcon)) {
 	ui.Column().Style(s.Width(s.Fill), s.Background(color("#ffffff", "#202125")), s.Radius(18), s.Padding(5)).Children(func() {
 		for line := range 2 {
 			ui.Row().Style(s.Width(s.Fill)).Children(func() {
 				for col := range 5 {
 					key := group*10 + line*5 + col
-					tap(func() { shape.Set(key); follow.Set(false) }).Label(core.IconNames[key]).Style(s.Width(s.Percent(20)), s.MinHeight(48), s.HitSlop(0), s.Padding(0), s.Radius(13), s.Dynamic(func() s.Attr {
-						if shape.Get() == key && !follow.Get() {
+					tap(func() { pick(core.ItemIcon{Icon: key, Color: preview().Color}) }).Label(core.IconNames[key]).Style(s.Width(s.Percent(20)), s.MinHeight(48), s.HitSlop(0), s.Padding(0), s.Radius(13), s.Dynamic(func() s.Attr {
+						if preview().Icon == key && !follow() {
 							return s.Of(s.Background(wash()), s.BorderWidth(2), s.BorderColor(green()))
 						}
 						return s.BorderWidth(0)
 					})).Children(func() {
-						ui.DynamicOn(shade.Get, func(c int) { drawItemIcon(key, c, 33) })
+						ui.DynamicOn(func() int { return preview().Color }, func(c int) { drawItemIcon(key, c, 33) })
 					})
 				}
 			})

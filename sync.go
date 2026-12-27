@@ -239,7 +239,7 @@ func runSync(c dav.Client, chosen *core.Data, source *core.Package, reason syncR
 	pair := reason == syncPair
 	if pair {
 		connecting.Set(true)
-		notice.Set("正在同步…")
+		notice.progress("正在同步…")
 	}
 	start := state
 	anchor := start.Rev
@@ -288,7 +288,7 @@ func runSync(c dav.Client, chosen *core.Data, source *core.Package, reason syncR
 			complete := func(err error) {
 				if pair {
 					connecting.Set(false)
-					if notice.Peek() == "正在同步…" {
+					if notice.message.Peek() == "正在同步…" {
 						notice.Set("")
 					}
 				}
@@ -375,10 +375,10 @@ func runSync(c dav.Client, chosen *core.Data, source *core.Package, reason syncR
 					if out.conflict {
 						notice.Set("两端有不同修改，请查看差异")
 					} else if pair {
-						notice.Set("已连接，首次同步完成")
+						showSuccess("已连接，首次同步完成")
 					} else if chosen != nil {
-						notice.Set("已核对并保存")
-					} else if reason == syncManual && len(q.Pending) == 0 && foreground && notice.Peek() == "" {
+						showSuccess("已核对并保存")
+					} else if reason == syncManual && len(q.Pending) == 0 && foreground && notice.message.Peek() == "" {
 						showSuccess("同步完成")
 					}
 				}
@@ -863,13 +863,13 @@ func archive(c dav.Client) {
 					report(e)
 					return
 				}
-				notice.Set("独立备份已回读 · " + n)
+				showSuccess("独立备份已回读 · " + n)
 			})
 		}, e
 	})
 }
 func historyList(cl dav.Client, dataset string) {
-	notice.Set("正在检查云端历史…")
+	notice.progress("正在检查云端历史…")
 	manualJob(func(cx context.Context) (func(), error) {
 		names, e := cl.History(cx)
 		return func() {

@@ -30,8 +30,8 @@ func categoryName(id string) string {
 	return "分类已移除"
 }
 
-func selectCategory(v *value, all bool) {
-	tap(func() { pickCategory(v, all) }).Label("选择分类").Style(s.Width(0), s.MinWidth(0), s.Grow(1), inputLook(), s.Padding(0, 12)).Children(func() {
+func selectCategory(v *value, editor *ui.Route) {
+	tap(func() { pickCategory(v, editor) }).Label("选择分类").Style(s.Width(0), s.MinWidth(0), s.Grow(1), inputLook(), s.Padding(0, 12)).Children(func() {
 		ui.Text(func() string { rev.Get(); return categoryName(v.Get()) }).Style(s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.FontSize(16), s.TextColor(ink()))
 		symbol("ChevronDown", 19, muted())
 	})
@@ -151,7 +151,11 @@ func groupsPage() func() {
 		tags := ui.NewSignal(false)
 		tabHeading("分类", func() {
 			ui.Dynamic(func() {
-				soft(map[bool]string{true: "＋ 新建标签", false: "＋ 新建分类"}[tags.Get()], func() { labelForm(tags.Peek(), "", nil) })
+				if tags.Get() {
+					soft("＋ 新建标签", func() { labelForm(true, "", nil) })
+				} else {
+					soft("＋ 新建分类", func() { open("/category/new") })
+				}
 			})
 		})
 		row(func() {
@@ -207,7 +211,7 @@ func groupsPage() func() {
 		})
 	}
 }
-func listPage(f core.Filter, focus bool) func() {
+func listPage(f core.Filter, focus, showFilters bool) func() {
 	return func() {
 		q, cat, start, end, filter, order := val(f.Q), val(f.Category), val(f.Start), val(f.End), val(f.State), val(f.Sort)
 		set := map[string]bool{}
@@ -215,7 +219,7 @@ func listPage(f core.Filter, focus bool) func() {
 			set[id] = true
 		}
 		tags := ui.NewSignalFunc(set, nil)
-		expand := ui.NewSignal(cat.Peek() != "" || len(set) > 0 || f.Start != "" || f.End != "")
+		expand := ui.NewSignal(showFilters || cat.Peek() != "" || len(set) > 0 || f.Start != "" || f.End != "")
 		reset := func() {
 			for _, v := range []*value{q, cat, start, end, filter, order} {
 				v.Set("")
@@ -277,7 +281,7 @@ func listPage(f core.Filter, focus bool) func() {
 					}
 				})
 				ui.DynamicOn(rev.Get, func(_ int) {
-					row(func() { selectCategory(cat, true) })
+					row(func() { selectCategory(cat, nil) })
 					flow(func() {
 						for _, id := range labelIDs(state.Data.Tags) {
 							tagChip(tags, id)

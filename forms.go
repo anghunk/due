@@ -140,7 +140,6 @@ func validDay(d string) bool { t, e := time.Parse(time.DateOnly, d); return e ==
 func finish() {
 	dirty = nil
 	back()
-	showSaved()
 }
 func missing() { title("事项已移除"); entry("前往回收站", func() { open("/trash") }) }
 func guardItem(id string, old core.Item) bool {
@@ -154,7 +153,7 @@ func guardItem(id string, old core.Item) bool {
 	}
 	return true
 }
-func itemName(n, categoryID *value, draft *ui.Signal[*core.ItemIcon]) ui.Element {
+func itemName(n, categoryID *value, draft *ui.Signal[iconChoice]) ui.Element {
 	var input ui.Element
 	row(func() {
 		listArt("FileCheck")
@@ -167,12 +166,12 @@ func itemName(n, categoryID *value, draft *ui.Signal[*core.ItemIcon]) ui.Element
 		)
 		tap(func() {
 			k := categoryID.Peek()
-			pickItemIcon(draft, category(core.Item{Category: &k}))
+			pickItemIcon(draft, n.Peek(), category(core.Item{Category: &k}))
 		}).Label("选择事项图标").Style(inputLook(), s.Width(dim(52, 45)), s.Padding(0), s.NoShrink(true)).Children(func() {
 			ui.Dynamic(func() {
 				rev.Get()
 				k := categoryID.Get()
-				badgeSize(category(core.Item{Category: &k, Icon: draft.Get()}), dim(34, 30))
+				badgeSize(category(core.Item{Category: &k, Icon: draft.Get().resolve(n.Get())}), dim(34, 30))
 			})
 		})
 	})
@@ -180,7 +179,7 @@ func itemName(n, categoryID *value, draft *ui.Signal[*core.ItemIcon]) ui.Element
 	return input
 }
 
-func editor(id string, bindSave func(func())) func() {
+func editor(route *ui.Route, id string, bindSave func(func())) func() {
 	old, found := state.Data.Items[id]
 	if id != "" && (!found || old.Deleted != nil) {
 		return missing
@@ -210,12 +209,20 @@ func editor(id string, bindSave func(func())) func() {
 			heading(caption, true, func() { soft("取消", back) })
 		})
 		n, d, a, c, note, categoryID := val(x.Name), val(x.History.Due), val(x.Ref.Number()), val(coin(x.Ref)), val(x.Note), val(cat)
-		draftIcon := ui.NewSignal(x.Icon)
+		// Only new items start in automatic mode. A saved icon or category
+		// preference must survive opening and renaming an existing item.
+		draftIcon := ui.NewSignal(iconChoice{auto: !found, fixed: x.Icon})
 		more := ui.NewSignal(found)
 		tags := ui.NewSignalFunc(x.Tags, nil)
-		dirty = func() bool {
-			return changed(draftIcon.Peek(), old.Icon) || n.Peek() != old.Name || d.Peek() != old.History.Due || note.Peek() != old.Note || a.Peek() != old.Ref.Number() || c.Peek() != coin(old.Ref) || categoryID.Peek() != cat || changed(tags.Peek(), x.Tags)
+		unsaved := func() bool {
+			return n.Peek() != old.Name || changed(draftIcon.Peek().resolve(n.Peek()), old.Icon) || d.Peek() != old.History.Due || note.Peek() != old.Note || a.Peek() != old.Ref.Number() || c.Peek() != coin(old.Ref) || categoryID.Peek() != cat || changed(tags.Peek(), x.Tags)
 		}
+		ui.Watch(route.Active, func(active, _ bool) {
+			if active {
+				route.KeepAlive(false)
+				dirty = unsaved
+			}
+		})
 		issue := ui.NewSignal(fieldIssue{})
 		var name, date, amount, notes ui.Element
 		// Repaint controls on theme changes without resetting the draft.
@@ -273,7 +280,7 @@ func editor(id string, bindSave func(func())) func() {
 						ui.Column().Style(s.Grow(1), s.Width(0), s.MinWidth(134)).Children(func() {
 							labelText("分类")
 							row(func() {
-								selectCategory(categoryID, false)
+								selectCategory(categoryID, route)
 							})
 						})
 						ui.Column().Style(s.Grow(1), s.Width(0), s.MinWidth(134)).Children(func() {
@@ -311,8 +318,8 @@ func editor(id string, bindSave func(func())) func() {
 				return
 			}
 			y := core.Clone(old)
-			y.Icon = draftIcon.Peek()
 			y.Name = strings.TrimSpace(n.Peek())
+			y.Icon = draftIcon.Peek().resolve(y.Name)
 			y.Note = note.Peek()
 			y.Tags = tags.Peek()
 			y.Category = nil
@@ -535,9 +542,10 @@ func detail(id string) {
 		}
 	})
 	a := x.Active()
-	sub("续期记录")
 	if len(a) == 0 {
-		sub("还没有续期记录")
+		sub("暂无续期记录")
+	} else {
+		sub("续期记录")
 	}
 	for j, i := range slices.Backward(a) {
 		e := x.History.Events[i]

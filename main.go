@@ -103,6 +103,7 @@ func ask(t, msg, yes string, fn func()) {
 }
 func root() {
 	ctx = ui.Current()
+	noticeViewport()
 	setup()
 	prepareCache()
 	refresh()
@@ -152,8 +153,8 @@ func root() {
 				spacer()
 				title("到期清单 · Due")
 				ui.Text(func() string {
-					if notice.Get() != "" {
-						return notice.Get()
+					if message := notice.message.Get(); message != "" {
+						return message
 					}
 					return "正在读取本机数据…"
 				})
@@ -161,30 +162,8 @@ func root() {
 				spacer()
 				return
 			}
-			// Keep home feedback clear of the floating header.
-			floatingNotice := func() bool {
-				return notice.Get() != "" && (successNotice() || currentPage() == "")
-			}
-			ui.Show(func() bool { return notice.Get() != "" && !floatingNotice() }, func() {
-				tap(func() { notice.Set("") }).Style(s.MaxWidth(s.Fill)).Children(func() { ui.Text(notice).Style(s.TextColor(green()), s.FontSize(14)) })
-			})
 			router.View(page).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 			floatingNavigation()
-			ui.Show(floatingNotice, func() {
-				ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(dim(22, 96)), s.Justify(s.Center)).Children(func() {
-					tap(func() { notice.Set("") }).Style(s.MaxWidth(s.Percent(92)), s.Background(wash()), s.Padding(8, 18), s.Gap(8)).Children(func() {
-						ui.DynamicOn(successNotice, func(ok bool) {
-							if ok {
-								symbol("CircleCheck", 18, green())
-							} else {
-								symbol("Info", 18, green())
-							}
-						})
-						ui.Text(notice).Style(s.MinWidth(0), s.FontSize(14), s.TextColor(green()))
-					})
-				})
-			})
-
 		})
 	})
 	go func() {
@@ -199,7 +178,7 @@ func page(r *ui.Route) {
 	if len(parts) > 1 {
 		id = parts[1]
 	}
-	if name == "edit" || name == "renew" || name == "restore" || name == "cloud" {
+	if name == "edit" || name == "renew" || name == "restore" || name == "cloud" || name == "category" {
 		r.KeepAlive(false)
 	}
 	f, focus := nextFilter, focusSearch
@@ -207,7 +186,7 @@ func page(r *ui.Route) {
 		nextFilter = core.Filter{}
 		focusSearch = false
 	}
-	primary := name == "" || name == "groups" || name == "stats" || name == "me"
+	primary := primaryPage(name)
 	// Switch tabs without sliding the entire frame.
 	if primary {
 		r.Transition(ui.PageNone)
@@ -217,15 +196,18 @@ func page(r *ui.Route) {
 		width = 992
 	}
 	var body, saveItem func()
+	var feed *homeFeed
 	switch name {
 	case "edit":
-		body = editor(id, func(save func()) { saveItem = save })
+		body = editor(r, id, func(save func()) { saveItem = save })
+	case "category":
+		body = newCategoryPage()
 	case "renew":
 		body = renewForm(id, r.Query("event"))
 	case "list":
-		body = listPage(f, focus)
+		body = listPage(f, focus, r.Query("filters") == "1")
 	case "trash":
-		body = listPage(core.Filter{Trash: true}, false)
+		body = listPage(core.Filter{Trash: true}, false, false)
 	case "stats":
 		body = statsPage()
 	case "groups":
@@ -238,6 +220,8 @@ func page(r *ui.Route) {
 		body = restorePage()
 	case "about":
 		body = about
+	case "intro":
+		body = productIntro
 	case "appearance":
 		body = appearance
 	case "me":
@@ -245,7 +229,8 @@ func page(r *ui.Route) {
 	case "item":
 		body = func() { detail(id) }
 	default:
-		body = home
+		feed = newHomeFeed(r)
+		body = feed.render
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center)).Children(func() {
 		ui.DynamicOn(func() [3]bool {
@@ -272,7 +257,16 @@ func page(r *ui.Route) {
 				homeHeader()
 			}
 		})
-		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center)).Children(func() {
+		scroll := ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center))
+		switch name {
+		case "":
+			enableListRefresh(scroll, feed.scroll, true)
+		case "list", "trash":
+			enableListRefresh(scroll, nil, false)
+		default:
+			ui.Watch(narrow, func(small, _ bool) { scroll.Scrollbars(!small) })
+		}
+		scroll.Children(func() {
 			gap := 14
 			if name == "edit" || name == "renew" {
 				gap = dim(17, 13)
@@ -288,15 +282,18 @@ func page(r *ui.Route) {
 						return s.Padding(18, 18, 40)
 					}
 				}
-				if name == "edit" || name == "appearance" {
+				if name == "edit" || name == "appearance" || name == "item" {
 					return s.Padding(4, 18, 40)
 				}
-				if name == "" || name == "item" {
+				if !primary {
+					return s.Padding(10, 18, 40)
+				}
+				if name == "" {
 					return s.Padding(4, 18, 104)
 				}
 				return s.Padding(10, 18, 104)
 			}), s.Gap(gap)).Children(func() {
-				if name == "edit" || name == "renew" || name == "cloud" || name == "stats" || name == "list" || name == "trash" || name == "groups" || name == "restore" {
+				if name == "edit" || name == "category" || name == "renew" || name == "cloud" || name == "stats" || name == "list" || name == "trash" || name == "groups" || name == "restore" {
 					body()
 				} else {
 					ui.DynamicOn(func() [3]int {
@@ -320,6 +317,9 @@ func boolNum(b bool) int {
 	}
 	return 0
 }
+func primaryPage(name string) bool {
+	return name == "" || name == "groups" || name == "stats" || name == "me"
+}
 func section(name string) string {
 	switch name {
 	case "stats", "groups":
@@ -340,7 +340,7 @@ func floatingNavigation() {
 		small := narrow()
 		hidden := name != ""
 		if small {
-			hidden = name == "edit" || name == "appearance"
+			hidden = !primaryPage(name)
 		}
 		return [3]bool{small, ctx.Theme().Dark, hidden}
 	}, func(mode [3]bool) {
@@ -351,7 +351,12 @@ func floatingNavigation() {
 			homeHeader()
 			return
 		}
-		glassBar(420, 16).Style(s.Bottom(16), s.Padding(5), s.Radius(33)).Children(nav)
+		glassBar(420, 16).Style(s.Bottom(16), s.Padding(5), s.Radius(33),
+			s.Enter(s.Y(78), s.Opacity(0)), s.Exit(s.Y(78), s.Opacity(0)),
+			ui.Animate(&ui.Transition{
+				Animation:    ui.Animation{Duration: 280 * time.Millisecond, Ease: ui.EaseOut},
+				ExitDuration: 200 * time.Millisecond, ExitEase: ui.EaseIn,
+			})).Children(nav)
 	})
 }
 
@@ -384,8 +389,18 @@ func homeHeader() {
 			ui.Row().Style(s.Width(312)).Children(nav)
 		}
 		spacer()
+		// Finish the current turn even when the server responds in a few frames.
+		spin := ui.NewAnimated(0, ui.Animation{Duration: 700 * time.Millisecond, Ease: ui.Linear})
+		ui.Watch(func() bool { return status.Get() == "同步中" && spin.Settled() }, func(ready, _ bool) {
+			if ready {
+				spin.Set(spin.Peek() + 360)
+			}
+		})
 		ui.Dynamic(func() {
 			value := status.Get()
+			if !spin.Settled() && (value == "已同步" || value == "已暂停") {
+				value = "同步中"
+			}
 			key, tint := "Cloud", green()
 			switch value {
 			case "仅本机":
@@ -402,7 +417,10 @@ func homeHeader() {
 				key, tint = "CloudAlert", red()
 			}
 			tap(func() { startSync(syncManual) }).Label("立即同步，"+value).Style(s.Padding(0), s.MinWidth(dim(24, 40)), touchPad(3, 4)).Children(func() {
-				symbol(key, dim(23, 21), tint)
+				icon := symbol(key, dim(23, 21), tint)
+				if value == "同步中" {
+					icon.Style(ui.LivePose(ui.AnimatedPose{Rotate: spin}))
+				}
 			})
 		})
 		tap(func() { focusSearch = true; listing(core.Filter{}) }).Style(s.Padding(0), s.MinWidth(dim(19, 40)), touchPad(3, 4)).Label("搜索").Children(func() { icon(6, 19, ink()) })

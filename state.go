@@ -43,7 +43,6 @@ var (
 	cred                  Credentials
 	ctx                   *ui.Context
 	rev                   = ui.NewSignal(0)
-	notice                = ui.NewSignal("")
 	cache                 = ui.NewSignal("正在准备离线资源")
 	status                = ui.NewSignal("仅本机")
 	writing, refreshAgain bool
@@ -114,14 +113,22 @@ func read() (State, error) {
 	}
 	return s, nil
 }
-func refresh() {
+func refresh() { reload(nil) }
+
+func reload(done func()) {
 	if writing {
 		refreshAgain = true
+		if done != nil {
+			done()
+		}
 		return
 	}
 	go func() {
 		s, e := read()
 		ctx.Post(func() {
+			if done != nil {
+				defer done()
+			}
 			if writing {
 				refreshAgain = true
 				return
@@ -131,6 +138,10 @@ func refresh() {
 				return
 			}
 			if s.Rev <= state.Rev {
+				if done != nil {
+					maintain()
+					redraw()
+				}
 				return
 			}
 			if state.Cloud == nil || s.Cloud == nil || s.Cloud.Generation != state.Cloud.Generation {
@@ -237,10 +248,10 @@ func change(d core.Data, force bool, done func()) {
 			report(e)
 			return
 		}
-		showSaved()
 		if done != nil {
 			done()
 		}
+		showSaved()
 		schedule(3 * time.Second)
 	})
 }
@@ -297,24 +308,4 @@ func prepareCache() {
 			}
 		})
 	}()
-}
-
-var successMessageID uint64
-
-func successNotice() bool {
-	m := notice.Get()
-	return m == "已保存在本机" || m == "同步完成"
-}
-func showSaved() { showSuccess("已保存在本机") }
-func showSuccess(message string) {
-	successMessageID++
-	id := successMessageID
-	notice.Set(message)
-	time.AfterFunc(2300*time.Millisecond, func() {
-		ctx.Post(func() {
-			if successMessageID == id && notice.Peek() == message {
-				notice.Set("")
-			}
-		})
-	})
 }
